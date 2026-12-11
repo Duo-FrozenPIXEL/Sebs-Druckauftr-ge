@@ -3,19 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <!-- Content Security Policy: Hashes werden von tools/csp.mjs (bzw. dem GitHub-Workflow) automatisch eingetragen -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PWrA/cks5JFofJE2a68s9x9PcMd3+rU/0uSgNpIElkk=' 'sha256-E70ULdnILSIVa1m/dFFrkzpD5qQnCm7bENE4Vk1ZRVE=' 'sha256-w3Wb3+bip0bTyrGIpO+whcJglIwHvXiLyjgF56R72bE=' https://cdn.jsdelivr.net; style-src 'sha256-e/B6qhQlEQYacuQmN9AWBTUx5akc+4pzTO0kaxao/ME=' 'sha256-i2dGum7EzFfXJWi+xMGbxPGRZfu/2hf1tEr5IT1keyA='; img-src 'self' data: blob:; connect-src https://*.supabase.co wss://*.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>3D-Druck Service</title>
+  <!-- Schutz gegen Einbetten in fremde Seiten (Clickjacking) -->
+  <style id="antiClickjack">html { display: none !important; }</style>
+  <script>
+    if (window.self === window.top) document.getElementById('antiClickjack').remove();
+    else window.top.location = window.self.location;
+  </script>
+  <script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+      "@supabase/supabase-js": "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm"
+  } }
+  </script>
   <style>
     :root {
+      color-scheme: light; /* für alle Besucher gleiches, helles Design */
       --bg: #f4f5f7; --card: #fff; --ink: #1b1f27; --muted: #667085; --line: #e3e6ec;
       --accent: #f26a1b; --accent-ink: #fff; --accent-soft: #fff1e8;
-      --ok: #1a7f4b; --err: #c4301c; --disabled: #d5d8de;
+      --ok: #1a7f4b; --ok-soft: #e6f4ec; --err: #c4301c; --err-soft: #fdecea; --warn: #9a6700; --warn-soft: #fff6d6;
+      --info: #1d5fbf; --info-soft: #e8f0fd; --violet: #6b3fc4; --violet-soft: #f0eafd; --grey-soft: #eef0f3;
+      --disabled: #d5d8de;
       --radius: 12px; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 4px 16px rgba(16,24,40,.06);
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #14161a; --card: #1d2026; --ink: #eceff4; --muted: #9aa3b2; --line: #2b2f38;
-        --accent-soft: #3a2517; --disabled: #2b2f38; --shadow: 0 1px 2px rgba(0,0,0,.4);
-      }
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; }
@@ -29,51 +42,98 @@
     .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
     .center { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
     .login { width: 100%; max-width: 380px; padding: 28px; display: flex; flex-direction: column; gap: 12px; }
+    .setup { max-width: 560px; }
+    .setup code { background: var(--grey-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
     .logo { width: 44px; height: 44px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 22px; }
     .logo.sm { width: 28px; height: 28px; font-size: 15px; border-radius: 7px; display: inline-grid; vertical-align: middle; }
 
     label { display: flex; flex-direction: column; gap: 5px; font-weight: 600; font-size: 14px; }
-    input, select { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
-    input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    input, select, textarea { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+    textarea { min-height: 90px; resize: vertical; }
+    input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    input[type="checkbox"] { width: 18px; height: 18px; padding: 0; accent-color: var(--accent); }
 
-    .btn { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+    .btn { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
     .btn:hover { border-color: var(--muted); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
     .btn.primary:hover { filter: brightness(1.07); }
     .btn.ghost { background: transparent; }
     .btn.small { padding: 6px 10px; font-size: 13px; }
     .btn.danger { color: var(--err); }
+    .btn.danger.solid { background: var(--err); border-color: var(--err); color: #fff; }
     .btn:disabled { opacity: .45; cursor: not-allowed; }
 
     .topbar { display: flex; align-items: center; gap: 18px; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
     .brand { font-weight: 700; display: flex; align-items: center; gap: 8px; }
-    .tabs { display: flex; gap: 4px; flex: 1; }
-    .tab { font: inherit; font-weight: 600; background: none; border: 0; padding: 8px 14px; border-radius: 8px; color: var(--muted); cursor: pointer; }
+    .tabs { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+    .tab { font: inherit; font-weight: 600; background: none; border: 0; padding: 8px 14px; border-radius: 8px; color: var(--muted); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
     .tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+    .tab .count { background: var(--accent); color: #fff; border-radius: 99px; font-size: 11px; padding: 0 7px; line-height: 18px; }
     .who { display: flex; align-items: center; gap: 8px; }
-    .demo-note { background: var(--accent-soft); color: var(--ink); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
-    .demo-note b { color: var(--accent); }
-    .demo-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); }
-    .badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+    .badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+    .live { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+    .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--disabled); }
+    .live.on::before { background: var(--ok); }
 
-    .content { max-width: 1280px; margin: 0 auto; padding: 22px 20px 60px; }
+    /* Status-Farben */
+    .st { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; white-space: nowrap; display: inline-block; }
+    .st-neu { background: var(--info-soft); color: var(--info); }
+    .st-angenommen { background: var(--violet-soft); color: var(--violet); }
+    .st-im_druck { background: var(--warn-soft); color: var(--warn); }
+    .st-fertig { background: var(--ok-soft); color: var(--ok); }
+    .st-abgeholt { background: var(--grey-soft); color: var(--muted); }
+    .st-abgelehnt, .st-storniert, .st-gesperrt { background: var(--err-soft); color: var(--err); }
+    .st-aktiv { background: var(--ok-soft); color: var(--ok); }
+    select.status { font-weight: 700; padding: 6px 8px; font-size: 13px; border-radius: 99px; width: 150px; }
+
+    .content { max-width: 1320px; margin: 0 auto; padding: 22px 20px 60px; }
     .pane-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .pane-head .actions-right { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; padding: 14px 16px; margin-bottom: 14px; }
+    .filters label { font-size: 12px; min-width: 130px; flex: 1; }
+    .filters label.grow { flex: 2; min-width: 200px; }
+    .filters input, .filters select { padding: 8px 10px; font-size: 14px; font-weight: 400; }
 
     .tablewrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; }
     th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
-    th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--bg); }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--bg); position: sticky; top: 0; }
     tbody tr:last-child td { border-bottom: 0; }
-    td .sub { font-size: 12px; color: var(--muted); display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-    td.actions { display: flex; gap: 6px; }
+    tbody tr:hover td { background: #fafbfc; }
+    td .sub { font-size: 12px; color: var(--muted); display: block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+    td.wrap { white-space: normal; min-width: 180px; max-width: 320px; }
+    td.actions > div { display: flex; gap: 6px; flex-wrap: wrap; }
+    td.actions.col > div { flex-direction: column; align-items: stretch; }
+    td.actions.col .btn { justify-content: center; }
+    td.details { white-space: normal; font-size: 13px; color: var(--muted); max-width: 420px; }
     .empty { padding: 40px 20px; text-align: center; color: var(--muted); }
+    .more { display: flex; justify-content: center; padding: 14px; }
 
-    .thumb { width: 150px; height: 112px; border-radius: 8px; background: #e9ecf1; border: 1px solid var(--line); cursor: grab; touch-action: none; display: block; }
+    .thumb { width: 120px; height: 90px; border-radius: 8px; background: #e9ecf1; border: 1px solid var(--line); cursor: grab; touch-action: none; display: block; }
     .thumb:active { cursor: grabbing; }
-    @media (prefers-color-scheme: dark) { .thumb { background: #2a2f38; } }
-    .thumb-hint { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .thumb-hint { font-size: 11px; color: var(--muted); margin-top: 3px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 
-    /* Overlay + Assistent */
+    /* Übersicht */
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .kpi { padding: 16px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+    .kpi:hover { border-color: var(--accent); }
+    .kpi .v { font-size: 28px; font-weight: 800; line-height: 1.1; }
+    .kpi .l { font-size: 13px; color: var(--muted); font-weight: 600; margin-top: 4px; }
+    .grid2 { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; align-items: start; }
+    .panel { padding: 16px; }
+    .panel h3 { margin-bottom: 10px; }
+    .agenda { list-style: none; margin: 0; padding: 0; }
+    .agenda li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .agenda li:last-child { border-bottom: 0; }
+    .agenda .day { min-width: 92px; font-weight: 700; font-size: 13px; }
+    .agenda .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .feed { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+    .feed li { padding: 7px 0; border-bottom: 1px solid var(--line); }
+    .feed li:last-child { border-bottom: 0; }
+    .feed time { color: var(--muted); font-size: 12px; display: block; }
+
+    /* Overlay + Dialoge */
     .overlay { position: fixed; inset: 0; background: rgba(15,18,25,.55); display: grid; place-items: center; padding: 14px; z-index: 20; }
     .dialog { width: 100%; max-width: 560px; max-height: calc(100vh - 28px); overflow: auto; padding: 24px; }
     .dialog h2 { margin-bottom: 2px; }
@@ -83,119 +143,210 @@
     .steps li.now { background: var(--accent); }
     .stepno { font-size: 13px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
     .dialog-actions { display: flex; justify-content: space-between; gap: 10px; margin-top: 20px; }
-    .dialog-actions .right { display: flex; gap: 8px; }
+    .dialog-actions .right { display: flex; gap: 8px; margin-left: auto; }
     .stack { display: flex; flex-direction: column; gap: 12px; }
 
     .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 26px 14px; text-align: center; cursor: pointer; color: var(--muted); }
     .drop:hover, .drop.over { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
     .preview3d { width: 100%; height: 260px; border-radius: 10px; background: #e9ecf1; border: 1px solid var(--line); overflow: hidden; touch-action: none; }
-    @media (prefers-color-scheme: dark) { .preview3d { background: #2a2f38; } }
     .preview3d canvas { display: block; width: 100%; height: 100%; }
     .meta { font-size: 13px; color: var(--muted); }
     .meta b { color: var(--ink); }
 
     .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
     .choice { font: inherit; font-weight: 700; padding: 16px 10px; border-radius: 10px; border: 2px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-align: center; }
-    .choice small { display: block; font-weight: 400; color: var(--muted); }
     .choice[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
     /* Wochenansicht */
     .weekhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
     .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
-    .day { font: inherit; border: 2px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 10px 2px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-    .day .wd { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; }
-    .day .dn { font-size: 20px; font-weight: 700; }
-    .day .mo { font-size: 11px; color: var(--muted); }
-    .day:hover:not(:disabled) { border-color: var(--accent); }
-    .day:disabled { background: var(--disabled); border-color: var(--disabled); cursor: not-allowed; opacity: .65; }
-    .day:disabled .dn { color: var(--muted); text-decoration: line-through; }
-    .day[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
-    .day[aria-pressed="true"] .wd, .day[aria-pressed="true"] .mo { color: var(--accent-ink); opacity: .85; }
+    .wday { font: inherit; border: 2px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 10px 2px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .wday .wd { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; }
+    .wday .dn { font-size: 20px; font-weight: 700; }
+    .wday .mo { font-size: 11px; color: var(--muted); }
+    .wday:hover:not(:disabled) { border-color: var(--accent); }
+    .wday:disabled { background: var(--disabled); border-color: var(--disabled); cursor: not-allowed; opacity: .65; }
+    .wday:disabled .dn { color: var(--muted); text-decoration: line-through; }
+    .wday[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+    .wday[aria-pressed="true"] .wd, .wday[aria-pressed="true"] .mo { color: var(--accent-ink); opacity: .85; }
 
     .summary { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; }
     .summary dt { color: var(--muted); }
     .summary dd { margin: 0; font-weight: 600; }
 
-    .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 10px; z-index: 40; font-weight: 600; box-shadow: var(--shadow); }
+    .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 10px; z-index: 40; font-weight: 600; box-shadow: var(--shadow); max-width: calc(100vw - 30px); }
     .toast.err { background: var(--err); color: #fff; }
 
     .inline-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; padding: 16px; margin-bottom: 16px; }
-    .inline-form label { flex: 1; min-width: 160px; }
+    .inline-form label { flex: 1; min-width: 150px; }
+    .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+    .settings-grid input { padding: 6px 8px; width: 90px; }
+    .settings-grid input.name { width: 140px; }
 
+    @media (max-width: 900px) { .grid2, .settings-grid { grid-template-columns: 1fr; } }
     @media (max-width: 700px) {
       .topbar { gap: 8px; }
       .tabs { order: 3; flex-basis: 100%; }
       .content { padding: 14px 10px 50px; }
-      .day .dn { font-size: 17px; }
+      .wday .dn { font-size: 17px; }
     }
   </style>
-  <script>
-    // Demo-Modus: automatisch auf GitHub Pages (kein Server) oder mit ?demo in der Adresse
-    window.DEMO = location.hostname.endsWith('github.io') || new URLSearchParams(location.search).has('demo');
-    // three.js: lokal vom Server (node_modules), im Demo-Modus vom CDN
-    (() => {
-      const base = window.DEMO ? 'https://cdn.jsdelivr.net/npm/three@0.187.0/' : '/vendor/three/';
-      const s = document.createElement('script');
-      s.type = 'importmap';
-      s.textContent = JSON.stringify({ imports: { three: base + 'build/three.module.js', 'three/addons/': base + 'examples/jsm/' } });
-      document.currentScript.after(s);
-    })();
-  </script>
 </head>
 <body>
+  <!-- Noch nicht eingerichtet -->
+  <main id="setupView" class="center hidden">
+    <div class="card login setup">
+      <div class="logo">▣</div>
+      <h1>Einrichtung fehlt</h1>
+      <p>Diese Seite braucht eine Supabase-Datenbank. Trage in <code>public/index.html</code> unter
+        <code>CONFIG</code> die <b>Project URL</b> und den <b>anon public key</b> deines Supabase-Projekts ein.</p>
+      <p class="muted">Die komplette Anleitung steht in der README des Repositorys.</p>
+    </div>
+  </main>
+
   <!-- Login -->
   <main id="loginView" class="center hidden">
     <form id="loginForm" class="card login" autocomplete="on">
       <div class="logo">▣</div>
       <h1>3D-Druck Service</h1>
       <p class="muted">Bitte melde dich an.</p>
-      <p id="demoNote" class="demo-note hidden">
-        <b>Demo-Ansicht</b> mit Beispieldaten – nichts wird gespeichert.<br>
-        Benutzer <b>chef</b> zeigt die Chef-Ansicht, <b>anna</b> (oder jeder andere Name) die Kunden-Ansicht. Passwort beliebig.
-      </p>
       <label>Benutzername
-        <input id="loginUser" name="username" autocomplete="username" required autofocus>
+        <input id="loginUser" name="username" autocomplete="username" required autofocus maxlength="32">
       </label>
       <label>Passwort
-        <input id="loginPass" name="password" type="password" autocomplete="current-password" required>
+        <input id="loginPass" name="password" type="password" autocomplete="current-password" required maxlength="72">
       </label>
       <p id="loginError" class="error" role="alert"></p>
-      <button class="btn primary" type="submit">Anmelden</button>
+      <button id="loginBtn" class="btn primary" type="submit">Anmelden</button>
     </form>
   </main>
 
   <!-- App -->
   <div id="appView" class="hidden">
     <header class="topbar">
-      <div class="brand"><span class="logo sm">▣</span> 3D-Druck Service <span id="demoTag" class="demo-tag hidden">DEMO</span></div>
-      <nav id="tabs" class="tabs"></nav>
+      <div class="brand"><span class="logo sm">▣</span> 3D-Druck Service</div>
+      <nav id="tabs" class="tabs" role="tablist"></nav>
       <div class="who">
+        <span id="liveDot" class="live" title="Live-Aktualisierung">Live</span>
         <span id="whoName"></span><span id="whoRole" class="badge"></span>
         <button id="pwBtn" class="btn ghost small">Passwort</button>
         <button id="logoutBtn" class="btn ghost small">Abmelden</button>
       </div>
     </header>
-
     <main class="content">
-      <section id="paneOrders" class="hidden"></section>
-      <section id="paneMine" class="hidden"></section>
-      <section id="paneUsers" class="hidden"></section>
+      <section id="pane" aria-live="polite"></section>
     </main>
   </div>
 
-  <!-- Overlay-Fenster (Assistent, Passwort) -->
   <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
     <div id="dialog" class="card dialog"></div>
   </div>
-
   <div id="toast" class="toast hidden" role="status"></div>
+
   <script type="module">
-    /* ===== viewer.js ===== */
+    /* =====================================================================
+       EINSTELLUNGEN – hier die Werte aus Supabase eintragen
+       (Supabase-Dashboard → Project Settings → API / Data API)
+       Der "anon public key" darf öffentlich sein: geschützt wird alles über
+       die Zugriffsregeln (RLS) in supabase/setup.sql.
+       ===================================================================== */
+    const CONFIG = {
+      SUPABASE_URL: '',        // z. B. 'https://abcdefghijkl.supabase.co'
+      SUPABASE_ANON_KEY: '',   // der lange "anon public" Schlüssel
+      USER_EMAIL_DOMAIN: 'sebs-druck.example.com', // muss zur Edge Function passen
+    };
+
+    /* Feste Druckerwerte für die Schätzung (Prusa Core One+, 0,4-mm-Düse, 0,2-mm-Schichten) */
+    const PRINTER = { name: 'Prusa Core One+ (Gen2)', volume: [250, 220, 270] };
+    const SLICER = {
+      layerHeight: 0.2, infill: 0.15, shellThickness: 1.2, supportDensity: 0.12, overhangAngleDeg: 45,
+      secondsPerLayer: 5, warmupMinutes: 10, filamentSurcharge: 1.2,
+    };
+    const MAX_UPLOAD_MB = 60;
+    const MIN_DAYS_AHEAD = 4;     // heute + 3 gesperrte Tage
+    const MIN_PASSWORD = 10;
+
     import * as THREE from 'three';
     import { STLLoader } from 'three/addons/loaders/STLLoader.js';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { createClient } from '@supabase/supabase-js';
 
-    /** Liest STL oder OBJ und liefert eine zentrierte Geometrie (Z = oben, wie in Blender). */
+    /* ===================== Hilfen ===================== */
+    const $ = (s, r = document) => r.querySelector(s);
+    const el = (tag, attrs = {}, ...kids) => {
+      const n = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === 'class') n.className = v;
+        else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+        else if (k === 'value') n.value = v;
+        else if (v === true) n.setAttribute(k, '');
+        else if (v !== false && v != null) n.setAttribute(k, v);
+      }
+      for (const k of kids.flat()) if (k != null && k !== false) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+      return n;
+    };
+    let toastTimer;
+    function toast(msg, err) {
+      const t = $('#toast');
+      t.textContent = msg; t.className = 'toast' + (err ? ' err' : '');
+      clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 3800);
+    }
+    const errMsg = (e) => {
+      const m = (e && (e.message || e.error_description || e.error)) || String(e);
+      if (/row-level security|permission denied|JWT/i.test(m)) return 'Keine Berechtigung (Sitzung abgelaufen oder gesperrt?).';
+      return m;
+    };
+
+    const ymd = (d) => d.toISOString().slice(0, 10);
+    const berlinToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+    const addDays = (s, n) => { const d = parseYmd(s); d.setUTCDate(d.getUTCDate() + n); return ymd(d); };
+    const fmtDate = (s) => parseYmd(s).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+    const fmtShort = (s) => parseYmd(s).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+    const fmtTime = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '–';
+    const fmtDur = (min) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return h ? `${h} Std. ${m} Min.` : `${m} Min.`; };
+    const fmtG = (g) => Number(g).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' g';
+    const short = (s, n = 26) => (s.length > n ? s.slice(0, n - 2) + '…' : s);
+
+    const STATUS = [
+      ['neu', 'Neu'], ['angenommen', 'Angenommen'], ['im_druck', 'Im Druck'], ['fertig', 'Fertig – abholbereit'],
+      ['abgeholt', 'Abgeholt'], ['abgelehnt', 'Abgelehnt'], ['storniert', 'Storniert'],
+    ];
+    const STATUS_LABEL = { ...Object.fromEntries(STATUS), user: 'Kunde', admin: 'Chef' };
+    const OPEN = ['neu', 'angenommen', 'im_druck'];
+    const statusBadge = (s) => el('span', { class: 'st st-' + s }, STATUS_LABEL[s] || s);
+
+    const ACTIONS = {
+      'login': 'Angemeldet', 'logout': 'Abgemeldet', 'login.failed': 'Anmeldung fehlgeschlagen', 'session.resume': 'Sitzung fortgesetzt',
+      'password.change': 'Eigenes Passwort geändert', 'file.download': 'Datei heruntergeladen',
+      'order.create': 'Bestellung aufgegeben', 'order.update': 'Bestellung geändert', 'order.delete': 'Bestellung gelöscht',
+      'user.create': 'Benutzer angelegt', 'user.delete': 'Benutzer gelöscht', 'user.lock': 'Benutzer gesperrt', 'user.unlock': 'Benutzer entsperrt',
+      'user.signout': 'Benutzer abgemeldet', 'user.password_reset': 'Passwort gesetzt', 'user.role': 'Rolle geändert', 'user.bootstrap_admin': 'Chef eingerichtet',
+      'settings.insert': 'Einstellung hinzugefügt', 'settings.update': 'Einstellung geändert', 'settings.delete': 'Einstellung gelöscht',
+    };
+    const ACTION_GROUPS = [
+      ['', 'Alle Aktionen'], ['auth', 'Anmeldungen'], ['order', 'Bestellungen'], ['file', 'Downloads'], ['user', 'Benutzer'], ['settings', 'Einstellungen'],
+    ];
+    const GROUP_FILTER = {
+      auth: ['login', 'logout', 'login.failed', 'session.resume', 'password.change'],
+      order: ['order.create', 'order.update', 'order.delete'], file: ['file.download'],
+      user: Object.keys(ACTIONS).filter((a) => a.startsWith('user.')), settings: ['settings.insert', 'settings.update', 'settings.delete'],
+    };
+    function fmtDetails(d) {
+      if (!d || typeof d !== 'object') return '';
+      const parts = [];
+      for (const [k, v] of Object.entries(d)) {
+        if (k === 'order_id' || k === 'vorher' || k === 'nachher') continue;
+        if (Array.isArray(v) && v.length === 2) parts.push(`${k}: ${STATUS_LABEL[v[0]] || v[0]} → ${STATUS_LABEL[v[1]] || v[1]}`);
+        else parts.push(`${k}: ${STATUS_LABEL[v] || (typeof v === 'object' ? JSON.stringify(v) : v)}`);
+      }
+      if (d.nachher && d.vorher) {
+        for (const k of ['density', 'flow', 'active', 'name']) if (d.vorher[k] !== d.nachher[k]) parts.push(`${k}: ${d.vorher[k]} → ${d.nachher[k]}`);
+      }
+      return parts.join(' · ');
+    }
+
+    /* ===================== 3D-Modell & Schätzung ===================== */
     function parseModel(buffer, fileName) {
       const ext = (fileName.split('.').pop() || '').toLowerCase();
       let geo;
@@ -205,10 +356,7 @@
         for (const line of text.split(/\r?\n/)) {
           if (line.startsWith('v ')) verts.push(line.trim().split(/\s+/).slice(1, 4).map(Number));
           else if (line.startsWith('f ')) {
-            const idx = line.trim().split(/\s+/).slice(1).map((t) => {
-              const i = parseInt(t, 10);
-              return i < 0 ? verts.length + i : i - 1;
-            });
+            const idx = line.trim().split(/\s+/).slice(1).map((t) => { const i = parseInt(t, 10); return i < 0 ? verts.length + i : i - 1; });
             for (let i = 1; i + 1 < idx.length; i++)
               for (const j of [idx[0], idx[i], idx[i + 1]]) { const v = verts[j]; if (v) out.push(v[0], v[1], v[2]); }
           }
@@ -219,27 +367,64 @@
       } else {
         geo = new STLLoader().parse(buffer);
       }
+      geo = geo.index ? geo.toNonIndexed() : geo;
+      const raw = Float32Array.from(geo.getAttribute('position').array); // unverschoben, für die Schätzung
       geo.computeVertexNormals();
       geo.computeBoundingBox();
-      const size = new THREE.Vector3();
-      geo.boundingBox.getSize(size);
-      const c = new THREE.Vector3();
-      geo.boundingBox.getCenter(c);
+      const size = new THREE.Vector3(), c = new THREE.Vector3();
+      geo.boundingBox.getSize(size); geo.boundingBox.getCenter(c);
       geo.translate(-c.x, -c.y, -c.z);
       geo.computeBoundingSphere();
-      return { geometry: geo, size: [size.x, size.y, size.z] };
+      return { geometry: geo, size: [size.x, size.y, size.z], positions: raw };
     }
 
-    const material = () => new THREE.MeshStandardMaterial({ color: 0xf26a1b, roughness: 0.55, metalness: 0.05 });
+    /** Schätzt Filament und Dauer (aus Volumen, Oberfläche, Höhe und Überhängen). */
+    function estimate(pos, mat) {
+      const tris = pos.length / 9;
+      if (tris < 4) throw new Error('Das Modell enthält zu wenige Flächen.');
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      for (let i = 0; i < pos.length; i += 3) {
+        const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+        if (!Number.isFinite(x + y + z)) throw new Error('Die Datei enthält ungültige Koordinaten.');
+        if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+      }
+      const size = [maxX - minX, maxY - minY, maxZ - minZ];
+      let vol6 = 0, area = 0, supportProj = 0, supportHeightSum = 0;
+      const limit = -Math.cos((SLICER.overhangAngleDeg * Math.PI) / 180);
+      for (let t = 0; t < tris; t++) {
+        const o = t * 9;
+        const ax = pos[o], ay = pos[o + 1], az = pos[o + 2], bx = pos[o + 3], by = pos[o + 4], bz = pos[o + 5], cx = pos[o + 6], cy = pos[o + 7], cz = pos[o + 8];
+        vol6 += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+        const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const len = Math.hypot(nx, ny, nz), a = len / 2;
+        area += a;
+        if (len > 0) {
+          const nzn = nz / len, zmin = Math.min(az, bz, cz);
+          if (nzn < limit && zmin - minZ > 0.4) { supportProj += a * -nzn; supportHeightSum += ((az + bz + cz) / 3 - minZ) * a * -nzn; }
+        }
+      }
+      const volume = Math.abs(vol6) / 6, S = SLICER;
+      const shell = Math.min(volume, area * S.shellThickness);
+      const infill = Math.max(volume - shell, 0) * S.infill;
+      const support = supportProj * (supportProj > 0 ? supportHeightSum / supportProj : 0) * S.supportDensity;
+      const plastic = shell + infill + support;
+      const grams = (plastic / 1000) * Number(mat.density);
+      const seconds = plastic / Number(mat.flow) + Math.ceil(size[2] / S.layerHeight) * S.secondsPerLayer;
+      const [bx, by, bz] = PRINTER.volume;
+      const fits = ((size[0] <= bx && size[1] <= by) || (size[0] <= by && size[1] <= bx)) && size[2] <= bz;
+      return {
+        fits, size: size.map((v) => +v.toFixed(1)),
+        filament_base_g: +grams.toFixed(1), filament_g: +(grams * S.filamentSurcharge).toFixed(1),
+        duration_min: Math.max(5, Math.round(seconds / 60 + S.warmupMinutes)),
+      };
+    }
 
+    const meshMaterial = () => new THREE.MeshStandardMaterial({ color: 0xf26a1b, roughness: 0.55, metalness: 0.05 });
     function lights(scene) {
       scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.1));
-      const d = new THREE.DirectionalLight(0xffffff, 1.6);
-      d.position.set(1, -1.4, 2);
-      scene.add(d);
-      const d2 = new THREE.DirectionalLight(0xffffff, 0.6);
-      d2.position.set(-1.5, 1, 0.5);
-      scene.add(d2);
+      const d = new THREE.DirectionalLight(0xffffff, 1.6); d.position.set(1, -1.4, 2); scene.add(d);
+      const d2 = new THREE.DirectionalLight(0xffffff, 0.6); d2.position.set(-1.5, 1, 0.5); scene.add(d2);
     }
 
     /** Großes, frei drehbares Modell (Assistent). */
@@ -254,78 +439,49 @@
         container.appendChild(this.renderer.domElement);
         lights(this.scene);
         this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-        this.controls.enableDamping = true;
-        this.controls.autoRotate = true;
-        this.controls.autoRotateSpeed = 2;
+        this.controls.enableDamping = true; this.controls.autoRotate = true; this.controls.autoRotateSpeed = 2;
         this.controls.addEventListener('start', () => (this.controls.autoRotate = false));
-        this.ro = new ResizeObserver(() => this.resize());
-        this.ro.observe(container);
+        this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(container);
         this.resize();
         this.alive = true;
-        const loop = () => {
-          if (!this.alive) return;
-          this.controls.update();
-          this.renderer.render(this.scene, this.camera);
-          requestAnimationFrame(loop);
-        };
+        const loop = () => { if (!this.alive) return; this.controls.update(); this.renderer.render(this.scene, this.camera); requestAnimationFrame(loop); };
         loop();
       }
       setGeometry(geo) {
         if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); }
-        this.mesh = new THREE.Mesh(geo, material());
-        this.scene.add(this.mesh);
-        const r = geo.boundingSphere.radius;
-        const dist = r / Math.sin((this.camera.fov * Math.PI) / 360) * 1.05;
+        this.mesh = new THREE.Mesh(geo, meshMaterial()); this.scene.add(this.mesh);
+        const r = geo.boundingSphere.radius, dist = r / Math.sin((this.camera.fov * Math.PI) / 360) * 1.05;
         this.camera.position.set(dist * 0.7, -dist * 0.7, dist * 0.55);
         this.controls.target.set(0, 0, 0);
-        this.camera.near = r / 50; this.camera.far = dist * 10;
-        this.camera.updateProjectionMatrix();
+        this.camera.near = r / 50; this.camera.far = dist * 10; this.camera.updateProjectionMatrix();
         this.controls.autoRotate = true;
       }
       resize() {
         const w = this.container.clientWidth || 300, h = this.container.clientHeight || 200;
-        this.renderer.setSize(w, h, false);
-        this.camera.aspect = w / h;
-        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
       }
-      destroy() {
-        this.alive = false;
-        this.ro.disconnect();
-        if (this.mesh) this.mesh.geometry.dispose();
-        this.renderer.dispose();
-        this.renderer.domElement.remove();
-      }
+      destroy() { this.alive = false; this.ro.disconnect(); if (this.mesh) this.mesh.geometry.dispose(); this.renderer.dispose(); this.renderer.domElement.remove(); }
     }
 
-    /* ---- Tabellen-Vorschau: ein gemeinsamer Renderer, je Zeile eine 2D-Fläche ---- */
     let shared;
     function getShared() {
       if (shared) return shared;
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-      renderer.setSize(150, 112, false);
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(40, 150 / 112, 0.1, 5000);
-      camera.up.set(0, 0, 1);
-      lights(scene);
-      shared = { renderer, scene, camera, mesh: null };
-      return shared;
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(120, 90, false);
+      const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 120 / 90, 0.1, 5000);
+      camera.up.set(0, 0, 1); lights(scene);
+      return (shared = { renderer, scene, camera, mesh: null });
     }
 
-    /** Drehbare Mini-Vorschau auf einem normalen <canvas>. Ziehen mit Maus/Finger dreht das Modell. */
+    /** Drehbare Mini-Vorschau. Lädt die Datei erst, wenn sie sichtbar wird. */
     class Thumb {
-      constructor(canvas, loadBuffer, fileName) {
+      constructor(canvas, loadModel) {
         this.canvas = canvas;
-        canvas.width = 150 * Math.min(devicePixelRatio, 2);
-        canvas.height = 112 * Math.min(devicePixelRatio, 2);
+        canvas.width = 120 * Math.min(devicePixelRatio, 2); canvas.height = 90 * Math.min(devicePixelRatio, 2);
         this.ctx = canvas.getContext('2d');
-        this.az = 0.8; this.el = 0.5;
-        this.state = 'idle';
-        this.loadBuffer = loadBuffer; this.fileName = fileName;
+        this.az = 0.8; this.el = 0.5; this.loadModel = loadModel;
         this.drawText('…');
-        const io = new IntersectionObserver((e) => {
-          if (e[0].isIntersecting && this.state === 'idle') { this.state = 'loading'; this.load(); io.disconnect(); }
-        });
+        const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) { io.disconnect(); this.load(); } });
         io.observe(canvas);
         let drag = null;
         canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
@@ -333,12 +489,10 @@
           if (!drag || !this.geo) return;
           this.az -= (e.clientX - drag.x) * 0.012;
           this.el = Math.max(-1.45, Math.min(1.45, this.el + (e.clientY - drag.y) * 0.012));
-          drag = { x: e.clientX, y: e.clientY };
-          this.render();
+          drag = { x: e.clientX, y: e.clientY }; this.render();
         });
         const end = () => (drag = null);
-        canvas.addEventListener('pointerup', end);
-        canvas.addEventListener('pointercancel', end);
+        canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
       }
       drawText(t) {
         const { ctx, canvas } = this;
@@ -347,412 +501,640 @@
         ctx.fillText(t, canvas.width / 2, canvas.height / 2);
       }
       async load() {
-        try {
-          const buf = await this.loadBuffer();
-          this.geo = parseModel(buf, this.fileName).geometry;
-          this.render();
-        } catch { this.drawText('Keine Vorschau'); }
+        try { this.geo = (await this.loadModel()).geometry; this.render(); } catch { this.drawText('Keine Vorschau'); }
       }
       render() {
         const s = getShared();
         if (s.mesh) s.scene.remove(s.mesh);
-        s.mesh = new THREE.Mesh(this.geo, material());
-        s.scene.add(s.mesh);
-        const r = this.geo.boundingSphere.radius;
-        const dist = r / Math.sin((s.camera.fov * Math.PI) / 360) * 1.1;
-        s.camera.position.set(
-          dist * Math.cos(this.el) * Math.cos(this.az),
-          dist * Math.cos(this.el) * Math.sin(this.az),
-          dist * Math.sin(this.el));
-        s.camera.near = r / 50; s.camera.far = dist * 10;
-        s.camera.updateProjectionMatrix();
-        s.camera.lookAt(0, 0, 0);
+        s.mesh = new THREE.Mesh(this.geo, meshMaterial()); s.scene.add(s.mesh);
+        const r = this.geo.boundingSphere.radius, dist = r / Math.sin((s.camera.fov * Math.PI) / 360) * 1.1;
+        s.camera.position.set(dist * Math.cos(this.el) * Math.cos(this.az), dist * Math.cos(this.el) * Math.sin(this.az), dist * Math.sin(this.el));
+        s.camera.near = r / 50; s.camera.far = dist * 10; s.camera.updateProjectionMatrix(); s.camera.lookAt(0, 0, 0);
         s.renderer.render(s.scene, s.camera);
         this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
         this.ctx.drawImage(s.renderer.domElement, 0, 0, this.canvas.width, this.canvas.height);
       }
     }
 
-    /* ===== Demo-Backend (nur GitHub Pages / ?demo) ===== */
-    // Ahmt die Server-API mit Beispieldaten im Browser nach, damit alle Ansichten ohne Server sichtbar sind.
-    const demo = (() => {
-      // Prisma aus einem 2D-Umriss (sternförmig um den Mittelpunkt) als binäre STL-Datei
-      function prismSTL(outline, height) {
-        const tris = [];
-        const n = outline.length;
-        for (let i = 0; i < n; i++) {
-          const [x1, y1] = outline[i], [x2, y2] = outline[(i + 1) % n];
-          tris.push([[0, 0, 0], [x2, y2, 0], [x1, y1, 0]]);
-          tris.push([[0, 0, height], [x1, y1, height], [x2, y2, height]]);
-          tris.push([[x1, y1, 0], [x2, y2, 0], [x2, y2, height]]);
-          tris.push([[x1, y1, 0], [x2, y2, height], [x1, y1, height]]);
-        }
-        const buf = new ArrayBuffer(84 + tris.length * 50), dv = new DataView(buf);
-        dv.setUint32(80, tris.length, true);
-        tris.forEach((t, k) => {
-          const o = 84 + k * 50;
-          const u = [0, 1, 2].map((j) => t[1][j] - t[0][j]), v = [0, 1, 2].map((j) => t[2][j] - t[0][j]);
-          const nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
-          const len = Math.hypot(nx, ny, nz) || 1;
-          [nx / len, ny / len, nz / len, ...t.flat()].forEach((f, j) => dv.setFloat32(o + j * 4, f, true));
-        });
-        return buf;
+    /* ===================== Supabase ===================== */
+    const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(CONFIG.SUPABASE_URL) && CONFIG.SUPABASE_ANON_KEY.length > 20;
+    const sb = configured ? createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'druckservice-auth' },
+    }) : null;
+
+    const must = ({ data, error }) => { if (error) throw error; return data; };
+    const logEvent = (action, target = null, details = {}) =>
+      sb.rpc('log_event', { p_action: action, p_target: target, p_details: details }).then(({ error }) => error && console.warn(error));
+
+    async function adminCall(body) {
+      const { data, error } = await sb.functions.invoke('admin', { body });
+      if (error) {
+        let msg = error.message;
+        try { const j = await error.context.json(); if (j.error) msg = j.error; } catch {}
+        throw new Error(msg);
       }
-      const circle = (r, n = 48) => Array.from({ length: n }, (_, i) => [r * Math.cos((i / n) * 2 * Math.PI), r * Math.sin((i / n) * 2 * Math.PI)]);
-      const gear = (r, teeth = 14) => Array.from({ length: teeth * 4 }, (_, i) => {
-        const a = (i / (teeth * 4)) * 2 * Math.PI, rr = i % 4 < 2 ? r : r * 0.82;
-        return [rr * Math.cos(a), rr * Math.sin(a)];
-      });
-      const rect = (w, d) => [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
-
-      const today = new Date();
-      const ymd = (d) => d.toISOString().slice(0, 10);
-      const plus = (n) => { const d = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())); d.setUTCDate(d.getUTCDate() + n); return ymd(d); };
-
-      let nextId = 100;
-      const users = [
-        { id: 'u1', username: 'chef', role: 'admin', created: plus(-60) },
-        { id: 'u2', username: 'anna', role: 'user', created: plus(-30) },
-        { id: 'u3', username: 'max', role: 'user', created: plus(-12) },
-      ];
-      const files = {
-        o1: prismSTL(gear(30), 8),
-        o2: prismSTL(circle(25), 80),
-        o3: prismSTL(rect(60, 40), 20),
-        o4: prismSTL(gear(18, 10), 12),
-      };
-      const orders = [
-        { id: 'o1', userId: 'u2', user: 'anna', fileName: 'zahnrad.stl', material: 'PLA', location: 'Germering', date: plus(4), durationMin: 74, filamentBaseG: 18.5, created: plus(-2) },
-        { id: 'o2', userId: 'u3', user: 'max', fileName: 'vase.stl', material: 'PETG', location: 'Germering', date: plus(6), durationMin: 212, filamentBaseG: 61.2, created: plus(-1) },
-        { id: 'o3', userId: 'u2', user: 'anna', fileName: 'halterung.stl', material: 'PLA', location: 'Germering', date: plus(9), durationMin: 128, filamentBaseG: 39.8, created: plus(0) },
-        { id: 'o4', userId: 'u3', user: 'max', fileName: 'kleines-zahnrad.stl', material: 'PETG', location: 'Germering', date: plus(12), durationMin: 41, filamentBaseG: 7.9, created: plus(0) },
-      ];
-      let current = null;
-
-      const ok = (data) => ({ ok: true, status: 200, data });
-      const fail = (status, error) => ({ ok: false, status, data: { error } });
-      const view = (o) => current.role === 'admin'
-        ? { ...o, filamentG: Math.round(o.filamentBaseG * 1.2 * 10) / 10 }
-        : { id: o.id, user: o.user, fileName: o.fileName, material: o.material, location: o.location, date: o.date };
-
-      async function handle(path, opts = {}) {
-        const method = opts.method || 'GET', body = opts.json || {};
-        if (path === '/me') return ok({ user: current && { id: current.id, username: current.username, role: current.role } });
-        if (path === '/login') {
-          const name = String(body.username || '').trim().toLowerCase();
-          if (!name) return fail(400, 'Benutzername und Passwort angeben.');
-          current = users.find((u) => u.username === name);
-          if (!current) { current = { id: 'u' + nextId++, username: name, role: 'user', created: plus(0) }; users.push(current); }
-          return ok({ user: { id: current.id, username: current.username, role: current.role } });
-        }
-        if (path === '/logout') { current = null; return ok({ ok: true }); }
-        if (!current) return fail(401, 'Bitte zuerst anmelden.');
-        if (path === '/password') return ok({ ok: true });
-        if (path === '/config') return ok({ materials: ['PLA', 'PETG'], locations: ['Germering'], minDate: plus(3), today: plus(0), printer: { name: 'Prusa Core One+ (Gen2)', volume: [250, 220, 270] }, maxUploadMB: 60 });
-        if (path === '/orders' && method === 'GET') {
-          const list = orders.filter((o) => current.role === 'admin' || o.userId === current.id)
-            .sort((a, b) => a.date.localeCompare(b.date)).map(view);
-          return ok({ orders: list });
-        }
-        if (path === '/orders' && method === 'POST') {
-          const f = opts.form.get('file');
-          const buf = await f.arrayBuffer();
-          const size = parseModel(buf, f.name).size;
-          const base = Math.max(1, Math.round((size[0] * size[1] * size[2]) / 1000 * 0.25 * 1.24 * 10) / 10); // grobe Demo-Schätzung
-          const id = 'o' + nextId++;
-          files[id] = buf;
-          orders.push({ id, userId: current.id, user: current.username, fileName: f.name, material: opts.form.get('material'),
-            location: opts.form.get('location'), date: opts.form.get('date'), durationMin: Math.round(10 + base * 3), filamentBaseG: base, created: plus(0) });
-          return ok({ ok: true });
-        }
-        let m;
-        if ((m = path.match(/^\/orders\/(\w+)$/)) && method === 'DELETE') {
-          const i = orders.findIndex((o) => o.id === m[1]); if (i >= 0) orders.splice(i, 1); return ok({ ok: true });
-        }
-        if (current.role !== 'admin') return fail(403, 'Nur für den Chef.');
-        if (path === '/users' && method === 'GET') return ok({ users: users.map((u) => ({ ...u, orders: orders.filter((o) => o.userId === u.id).length })) });
-        if (path === '/users' && method === 'POST') {
-          const name = String(body.username || '').trim().toLowerCase();
-          if (!/^[a-z0-9_.-]{3,32}$/.test(name)) return fail(400, 'Benutzername: 3–32 Zeichen (Buchstaben, Zahlen, _ . -).');
-          if (String(body.password || '').length < 8) return fail(400, 'Passwort: mindestens 8 Zeichen.');
-          if (users.some((u) => u.username === name)) return fail(409, 'Diesen Benutzernamen gibt es schon.');
-          users.push({ id: 'u' + nextId++, username: name, role: 'user', created: plus(0) });
-          return ok({ ok: true });
-        }
-        if ((m = path.match(/^\/users\/(\w+)\/password$/))) return ok({ ok: true });
-        if ((m = path.match(/^\/users\/(\w+)$/)) && method === 'DELETE') {
-          const i = users.findIndex((u) => u.id === m[1] && u.role !== 'admin');
-          if (i >= 0) { for (let k = orders.length - 1; k >= 0; k--) if (orders[k].userId === m[1]) orders.splice(k, 1); users.splice(i, 1); }
-          return ok({ ok: true });
-        }
-        return fail(404, 'Nicht gefunden.');
-      }
-      return { handle, file: (id) => files[id] };
-    })();
-
-    /* ===== app.js ===== */
-    const $ = (s, r = document) => r.querySelector(s);
-    const el = (tag, attrs = {}, ...kids) => {
-      const n = document.createElement(tag);
-      for (const [k, v] of Object.entries(attrs)) {
-        if (k === 'class') n.className = v;
-        else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
-        else if (v === true) n.setAttribute(k, '');
-        else if (v !== false && v != null) n.setAttribute(k, v);
-      }
-      for (const k of kids.flat()) n.append(k instanceof Node ? k : document.createTextNode(k ?? ''));
-      return n;
-    };
-
-    async function api(path, opts = {}) {
-      const init = { method: opts.method || 'GET', headers: {}, credentials: 'same-origin' };
-      if (opts.json) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.json); }
-      if (opts.form) init.body = opts.form;
-      let r, data;
-      if (window.DEMO) ({ data, ...r } = await demo.handle(path, opts));
-      else { r = await fetch('/api' + path, init); data = await r.json().catch(() => ({})); }
-      if (r.status === 401 && path !== '/login') { showLogin(); throw new Error('Bitte erneut anmelden.'); }
-      if (!r.ok) throw new Error(data.error || 'Fehler (' + r.status + ')');
       return data;
     }
 
-    let toastTimer;
-    function toast(msg, err) {
-      const t = $('#toast');
-      t.textContent = msg; t.className = 'toast' + (err ? ' err' : '');
-      clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
+    // Dateien: einmal laden, dann wiederverwenden (Vorschau, Schätzung, Download)
+    const fileCache = new Map();
+    function loadFile(path) {
+      if (!fileCache.has(path)) {
+        fileCache.set(path, sb.storage.from('models').download(path).then(({ data, error }) => {
+          if (error) { fileCache.delete(path); throw error; }
+          return data.arrayBuffer();
+        }));
+      }
+      return fileCache.get(path);
+    }
+    const modelCache = new Map();
+    function loadModel(order) {
+      if (!modelCache.has(order.id)) modelCache.set(order.id, loadFile(order.file_path).then((buf) => parseModel(buf, order.file_name)));
+      return modelCache.get(order.id);
     }
 
-    /* ---------- Formatierung ---------- */
-    const fmtDate = (ymd) => {
-      const [y, m, d] = ymd.split('-').map(Number);
-      return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+    /* ===================== Zustand ===================== */
+    let me = null, options = [], currentTab = null, activePreview = null, channel = null, activeTimer = null;
+    const view = {
+      orders: { q: '', status: 'offen', material: '', location: '', from: '', to: '', user: '' },
+      log: { group: '', actor: '', from: '', to: '', q: '', rows: [], done: false },
     };
-    const fmtDur = (min) => { const h = Math.floor(min / 60), m = min % 60; return h ? `${h} Std. ${m} Min.` : `${m} Min.`; };
-    const fmtG = (g) => g.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' g';
+    const materials = () => options.filter((o) => o.kind === 'material');
+    const locations = () => options.filter((o) => o.kind === 'location');
 
-    /* ---------- State ---------- */
-    let me = null, config = null, previews = [];
-
-    /* ---------- Login / Start ---------- */
-    function showLogin() {
-      me = null;
-      ['#paneOrders', '#paneMine', '#paneUsers'].forEach((s) => $(s).replaceChildren());
-      $('#appView').classList.add('hidden');
-      $('#loginView').classList.remove('hidden');
+    /* ===================== Login / Start ===================== */
+    function showOnly(id) {
+      for (const v of ['#setupView', '#loginView', '#appView']) $(v).classList.toggle('hidden', v !== id);
+    }
+    function showLogin(msg = '') {
+      me = null; currentTab = null;
+      if (channel) { sb.removeChannel(channel); channel = null; }
+      clearInterval(activeTimer);
+      $('#pane').replaceChildren();
       closeOverlay();
+      showOnly('#loginView');
+      $('#loginError').textContent = msg;
+      $('#loginUser').focus();
     }
 
     $('#loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      $('#loginError').textContent = '';
+      const username = $('#loginUser').value.trim().toLowerCase();
+      const btn = $('#loginBtn');
+      $('#loginError').textContent = ''; btn.disabled = true;
       try {
-        const { user } = await api('/login', { method: 'POST', json: { username: $('#loginUser').value, password: $('#loginPass').value } });
+        if (!/^[a-z0-9_.-]{3,32}$/.test(username)) throw new Error('Benutzername oder Passwort falsch.');
+        const { error } = await sb.auth.signInWithPassword({ email: `${username}@${CONFIG.USER_EMAIL_DOMAIN}`, password: $('#loginPass').value });
+        if (error) {
+          await sb.rpc('log_failed_login', { p_username: username });
+          throw new Error(/banned/i.test(error.message) ? 'Dieses Konto ist gesperrt.' : 'Benutzername oder Passwort falsch.');
+        }
         $('#loginPass').value = '';
-        await start(user);
-      } catch (err) { $('#loginError').textContent = err.message; }
+        await start('login');
+      } catch (err) { $('#loginError').textContent = errMsg(err); }
+      finally { btn.disabled = false; }
     });
-    $('#logoutBtn').addEventListener('click', async () => { await api('/logout', { method: 'POST' }).catch(() => {}); showLogin(); });
+    $('#logoutBtn').addEventListener('click', async () => {
+      await logEvent('logout');
+      await sb.auth.signOut();
+      showLogin();
+    });
     $('#pwBtn').addEventListener('click', openPasswordDialog);
 
-    async function start(user) {
-      me = user;
-      config = await api('/config');
-      $('#loginView').classList.add('hidden');
-      $('#appView').classList.remove('hidden');
+    async function start(how) {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) return showLogin();
+      const profile = await sb.from('profiles').select('id, username, role, locked').eq('id', session.user.id).maybeSingle();
+      if (profile.error || !profile.data) {
+        await sb.auth.signOut();
+        return showLogin('Kein Zugang (Konto unbekannt oder gesperrt).');
+      }
+      me = profile.data;
+      if (how) await logEvent(how);
+      options = must(await sb.from('options').select('*').order('sort').order('name'));
+      showOnly('#appView');
       $('#whoName').textContent = me.username;
       $('#whoRole').textContent = me.role === 'admin' ? 'Chef' : 'Kunde';
       buildTabs();
+      subscribeLive();
+      // Gesperrt oder vom Chef abgemeldet? -> regelmäßig prüfen
+      clearInterval(activeTimer);
+      activeTimer = setInterval(async () => {
+        const { data, error } = await sb.rpc('is_active');
+        if (!error && data === false) { await sb.auth.signOut(); showLogin('Deine Sitzung wurde beendet.'); }
+      }, 30000);
     }
 
+    /* Live-Aktualisierung: Änderungen anderer erscheinen sofort */
+    let refreshTimer;
+    function subscribeLive() {
+      if (channel) sb.removeChannel(channel);
+      const refresh = () => {
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => { if (currentTab && $('#overlay').classList.contains('hidden')) selectTab(currentTab, true); else updateBadges(); }, 600);
+      };
+      channel = sb.channel('live')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, refresh);
+      if (me.role === 'admin') channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_log' }, () => { if (currentTab === 'log' || currentTab === 'dashboard') refresh(); });
+      channel.subscribe((s) => $('#liveDot').classList.toggle('on', s === 'SUBSCRIBED'));
+    }
+
+    /* ===================== Reiter ===================== */
+    const TABS_ADMIN = [['dashboard', 'Übersicht'], ['orders', 'Aufträge'], ['users', 'Benutzer'], ['log', 'Protokoll'], ['settings', 'Einstellungen']];
+    const TABS_USER = [['mine', 'Meine Bestellungen']];
     function buildTabs() {
-      const tabs = me.role === 'admin'
-        ? [['orders', 'Alle Bestellungen'], ['users', 'Benutzer']]
-        : [['mine', 'Meine Bestellungen']];
-      const nav = $('#tabs');
-      nav.replaceChildren(...tabs.map(([id, label]) =>
-        el('button', { class: 'tab', role: 'tab', 'data-tab': id, onclick: () => selectTab(id) }, label)));
+      const tabs = me.role === 'admin' ? TABS_ADMIN : TABS_USER;
+      $('#tabs').replaceChildren(...tabs.map(([id, label]) =>
+        el('button', { class: 'tab', role: 'tab', 'data-tab': id, onclick: () => selectTab(id) }, label, el('span', { class: 'count hidden' }))));
       selectTab(tabs[0][0]);
     }
-
-    function selectTab(id) {
+    async function updateBadges() {
+      if (me?.role !== 'admin') return;
+      const { count } = await sb.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'neu');
+      const b = $('.tab[data-tab="orders"] .count');
+      if (b) { b.textContent = count || ''; b.classList.toggle('hidden', !count); }
+    }
+    async function selectTab(id, silent) {
+      currentTab = id;
       document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === id)));
-      ['orders', 'mine', 'users'].forEach((p) => $('#pane' + p[0].toUpperCase() + p.slice(1)).classList.toggle('hidden', p !== id));
-      previews.length = 0;
-      if (id === 'orders') renderOrders($('#paneOrders'), true);
-      if (id === 'mine') renderOrders($('#paneMine'), false);
-      if (id === 'users') renderUsers();
+      const pane = $('#pane');
+      if (!silent) pane.replaceChildren(el('p', { class: 'muted' }, 'Lade …'));
+      try {
+        const render = { dashboard: renderDashboard, orders: renderOrders, mine: renderMine, users: renderUsers, log: renderLog, settings: renderSettings }[id];
+        const node = await render();
+        if (currentTab === id) pane.replaceChildren(node);
+      } catch (e) { if (currentTab === id) pane.replaceChildren(el('p', { class: 'error' }, errMsg(e))); }
+      updateBadges();
     }
 
-    /* ---------- Bestelltabelle ---------- */
-    async function renderOrders(pane, admin) {
-      pane.replaceChildren(el('p', { class: 'muted' }, 'Lade …'));
-      let orders;
-      try { ({ orders } = await api('/orders')); } catch (e) { pane.replaceChildren(el('p', { class: 'error' }, e.message)); return; }
+    /* ===================== Übersicht (Chef) ===================== */
+    async function renderDashboard() {
+      const today = berlinToday();
+      const [orders, log, profiles] = await Promise.all([
+        sb.from('orders').select('id, date, status, file_name, material, location, profiles(username), order_estimates(duration_min, filament_g)').then(must),
+        sb.from('activity_log').select('*').order('at', { ascending: false }).limit(10).then(must),
+        sb.from('profiles').select('id, role, locked').then(must),
+      ]);
+      const by = (s) => orders.filter((o) => o.status === s).length;
+      const open = orders.filter((o) => OPEN.includes(o.status));
+      const est = open.map((o) => o.order_estimates).filter(Boolean);
+      const sumG = est.reduce((a, e) => a + Number(e.filament_g), 0), sumMin = est.reduce((a, e) => a + Number(e.duration_min), 0);
+      const kpi = (v, l, filter) => el('button', { class: 'card kpi', onclick: () => { Object.assign(view.orders, { q: '', status: '', material: '', location: '', from: '', to: '', user: '' }, filter); selectTab('orders'); } },
+        el('div', { class: 'v' }, String(v)), el('div', { class: 'l' }, l));
+      const kpis = el('div', { class: 'kpis' },
+        kpi(by('neu'), 'Neue Bestellungen', { status: 'neu' }),
+        kpi(by('angenommen'), 'Angenommen', { status: 'angenommen' }),
+        kpi(by('im_druck'), 'Im Druck', { status: 'im_druck' }),
+        kpi(by('fertig'), 'Abholbereit', { status: 'fertig' }),
+        kpi(orders.filter((o) => OPEN.includes(o.status) && o.date < today).length, 'Überfällig', { status: 'offen', to: addDays(today, -1) }),
+        kpi(fmtG(sumG), `Filament offen${est.length < open.length ? ` (${open.length - est.length} ohne Schätzung)` : ''}`, { status: 'offen' }),
+        kpi(fmtDur(sumMin), 'Druckzeit offen', { status: 'offen' }),
+        kpi(profiles.filter((p) => p.role === 'user').length, `Kunden${profiles.some((p) => p.locked) ? ` · ${profiles.filter((p) => p.locked).length} gesperrt` : ''}`, {}));
 
-      const head = el('div', { class: 'pane-head' },
-        el('div', {}, el('h2', {}, admin ? 'Alle Bestellungen' : 'Meine Bestellungen'),
-          el('span', { class: 'muted' }, `${orders.length} ${orders.length === 1 ? 'Bestellung' : 'Bestellungen'}`)),
-        el('button', { class: 'btn primary', onclick: openWizard }, '+ Neuer Druckauftrag'));
+      const upcoming = orders.filter((o) => OPEN.includes(o.status) || o.status === 'fertig')
+        .filter((o) => o.date <= addDays(today, 14)).sort((a, b) => a.date.localeCompare(b.date));
+      const agenda = upcoming.length
+        ? el('ul', { class: 'agenda' }, upcoming.map((o) => el('li', {},
+            el('span', { class: 'day' + (o.date < today ? ' error' : '') }, fmtShort(o.date)),
+            el('span', { class: 'what' }, `${o.profiles?.username ?? '?'} · ${o.file_name} · ${o.material}`),
+            statusBadge(o.status))))
+        : el('p', { class: 'muted' }, 'Keine offenen Termine in den nächsten 14 Tagen.');
+      const feed = el('ul', { class: 'feed' }, log.map((l) => el('li', {},
+        el('time', {}, fmtTime(l.at)), el('b', {}, l.actor_name || '–'), ' · ', ACTIONS[l.action] || l.action, l.target ? ` · ${l.target}` : '')));
+      return el('div', {},
+        el('div', { class: 'pane-head' }, el('h2', {}, 'Übersicht'), el('button', { class: 'btn primary', onclick: openWizard }, '+ Neuer Druckauftrag')),
+        kpis,
+        el('div', { class: 'grid2' },
+          el('div', { class: 'card panel' }, el('h3', {}, 'Termine (nächste 14 Tage)'), agenda),
+          el('div', { class: 'card panel' }, el('h3', {}, 'Letzte Aktivitäten'), feed,
+            el('div', { class: 'more' }, el('button', { class: 'btn small', onclick: () => selectTab('log') }, 'Ganzes Protokoll →')))));
+    }
 
-      let body;
-      if (!orders.length) body = el('div', { class: 'empty' }, 'Noch keine Bestellungen.');
-      else {
-        const cols = admin
-          ? ['Benutzer', 'Voransicht', 'Dauer', 'Filament', 'Material', 'Ort', 'Datum', '']
-          : ['Voransicht', 'Material', 'Ort', 'Datum'];
-        const rows = orders.map((o) => {
-          const canvas = el('canvas', { class: 'thumb', title: 'Ziehen zum Drehen' });
-          new Thumb(canvas, async () => window.DEMO ? demo.file(o.id) : (await fetch(`/api/orders/${o.id}/file`, { credentials: 'same-origin' })).arrayBuffer(), o.fileName);
-          const prev = el('td', {}, canvas, el('div', { class: 'thumb-hint' }, o.fileName.length > 24 ? o.fileName.slice(0, 22) + '…' : o.fileName));
-          const cells = admin
-            ? [el('td', {}, o.user), prev,
-              el('td', {}, '≈ ' + fmtDur(o.durationMin)),
-              el('td', {}, fmtG(o.filamentG), el('span', { class: 'sub' }, `(${fmtG(o.filamentBaseG)} + 20 %)`)),
-              el('td', {}, o.material), el('td', {}, o.location), el('td', {}, fmtDate(o.date)),
-              el('td', { class: 'actions' },
-                window.DEMO
-                  ? el('a', { class: 'btn small', href: URL.createObjectURL(new Blob([demo.file(o.id)])), download: o.fileName }, 'Datei')
-                  : el('a', { class: 'btn small', href: `/api/orders/${o.id}/file?download=1` }, 'Datei'),
-                el('button', { class: 'btn small danger', onclick: () => delOrder(o, pane) }, 'Löschen'))]
-            : [prev, el('td', {}, o.material), el('td', {}, o.location), el('td', {}, fmtDate(o.date))];
-          return el('tr', {}, cells);
+    /* ===================== Aufträge (Chef) ===================== */
+    async function renderOrders() {
+      const f = view.orders;
+      let qb = sb.from('orders').select('*, profiles(username), order_estimates(*)')
+        .order('date', { ascending: true }).order('created_at', { ascending: true }).limit(500);
+      if (f.status === 'offen') qb = qb.in('status', OPEN);
+      else if (f.status) qb = qb.eq('status', f.status);
+      if (f.material) qb = qb.eq('material', f.material);
+      if (f.location) qb = qb.eq('location', f.location);
+      if (f.from) qb = qb.gte('date', f.from);
+      if (f.to) qb = qb.lte('date', f.to);
+      if (f.user) qb = qb.eq('user_id', f.user);
+      const [all, users] = await Promise.all([qb.then(must), sb.from('profiles').select('id, username').order('username').then(must)]);
+      const q = f.q.trim().toLowerCase();
+      const orders = q ? all.filter((o) => (o.file_name + ' ' + (o.profiles?.username ?? '') + ' ' + (o.admin_note ?? '')).toLowerCase().includes(q)) : all;
+
+      const set = (k) => (e) => { f[k] = e.target.value; selectTab('orders', true); };
+      let searchTimer;
+      const filters = el('div', { class: 'card filters' },
+        el('label', { class: 'grow' }, 'Suche', el('input', { type: 'search', value: f.q, placeholder: 'Datei, Kunde, Notiz …',
+          oninput: (e) => { clearTimeout(searchTimer); const v = e.target.value; searchTimer = setTimeout(() => { f.q = v; selectTab('orders', true).then(() => { const i = $('#pane input[type=search]'); i.focus(); i.setSelectionRange(v.length, v.length); }); }, 250); } })),
+        el('label', {}, 'Status', el('select', { onchange: set('status') },
+          [['', 'Alle'], ['offen', 'Offen (neu/angenommen/im Druck)'], ...STATUS].map(([v, l]) => el('option', { value: v, selected: f.status === v }, l)))),
+        el('label', {}, 'Kunde', el('select', { onchange: set('user') }, el('option', { value: '' }, 'Alle'), users.map((u) => el('option', { value: u.id, selected: f.user === u.id }, u.username)))),
+        el('label', {}, 'Material', el('select', { onchange: set('material') }, el('option', { value: '' }, 'Alle'), materials().map((m) => el('option', { value: m.name, selected: f.material === m.name }, m.name)))),
+        el('label', {}, 'Ort', el('select', { onchange: set('location') }, el('option', { value: '' }, 'Alle'), locations().map((m) => el('option', { value: m.name, selected: f.location === m.name }, m.name)))),
+        el('label', {}, 'Termin ab', el('input', { type: 'date', value: f.from, onchange: set('from') })),
+        el('label', {}, 'Termin bis', el('input', { type: 'date', value: f.to, onchange: set('to') })),
+        el('button', { class: 'btn small', onclick: () => { Object.assign(f, { q: '', status: '', material: '', location: '', from: '', to: '', user: '' }); selectTab('orders'); } }, 'Zurücksetzen'));
+
+      const today = berlinToday();
+      const rows = orders.map((o) => {
+        const canvas = el('canvas', { class: 'thumb', title: 'Ziehen zum Drehen' });
+        const durCell = el('td', {}), gCell = el('td', {});
+        const showEst = (e) => {
+          if (!e) { durCell.replaceChildren(el('span', { class: 'muted' }, '…')); gCell.replaceChildren(el('span', { class: 'muted' }, '…')); return; }
+          durCell.replaceChildren('≈ ' + fmtDur(e.duration_min), e.fits ? '' : el('span', { class: 'sub error' }, 'passt nicht!'));
+          gCell.replaceChildren(fmtG(e.filament_g), el('span', { class: 'sub' }, `(${fmtG(e.filament_base_g)} + 20 %)`), el('span', { class: 'sub' }, `${e.size.map((v) => Math.round(v)).join(' × ')} mm`));
+        };
+        showEst(o.order_estimates);
+        new Thumb(canvas, async () => {
+          const m = await loadModel(o);
+          if (!o.order_estimates) {
+            const mat = materials().find((x) => x.name === o.material);
+            if (mat) {
+              const e = estimate(m.positions, mat);
+              showEst(e);
+              sb.from('order_estimates').upsert({ order_id: o.id, ...e }).then(({ error }) => error && console.warn(error));
+            }
+          }
+          return m;
         });
-        body = el('div', { class: 'tablewrap' }, el('table', {},
-          el('thead', {}, el('tr', {}, cols.map((c) => el('th', {}, c)))), el('tbody', {}, rows)));
-      }
-      pane.replaceChildren(head, el('div', { class: 'card' }, body));
+        const statusSel = el('select', { class: 'status st st-' + o.status, 'aria-label': 'Status',
+          onchange: async (e) => {
+            const s = e.target.value;
+            try { must(await sb.from('orders').update({ status: s }).eq('id', o.id).select('id')); toast(`Status: ${STATUS_LABEL[s]}`); selectTab('orders', true); }
+            catch (err) { toast(errMsg(err), true); e.target.value = o.status; }
+          } }, STATUS.map(([v, l]) => el('option', { value: v, selected: o.status === v }, l)));
+        return el('tr', {},
+          el('td', {}, el('b', { class: o.date < today && OPEN.includes(o.status) ? 'error' : '' }, fmtDate(o.date))),
+          el('td', {}, o.profiles?.username ?? '–'),
+          el('td', {}, canvas, el('div', { class: 'thumb-hint', title: o.file_name }, o.file_name)),
+          el('td', {}, o.material, el('span', { class: 'sub' }, o.location)),
+          durCell, gCell,
+          el('td', {}, statusSel),
+          el('td', { class: 'wrap' }, o.admin_note ? o.admin_note : el('span', { class: 'muted' }, '–')),
+          el('td', { class: 'actions col' }, el('div', {},
+            el('button', { class: 'btn small', onclick: () => editOrder(o) }, 'Bearbeiten'),
+            el('button', { class: 'btn small', onclick: () => downloadFile(o) }, 'Datei'),
+            el('button', { class: 'btn small danger', onclick: () => deleteOrder(o) }, 'Löschen'))));
+      });
+      const table = orders.length
+        ? el('div', { class: 'tablewrap' }, el('table', {},
+            el('thead', {}, el('tr', {}, ['Termin', 'Kunde', 'Vorschau', 'Material / Ort', 'Dauer', 'Filament', 'Status', 'Notiz', ''].map((c) => el('th', {}, c)))),
+            el('tbody', {}, rows)))
+        : el('div', { class: 'empty' }, 'Keine Aufträge für diese Filter.');
+      return el('div', {},
+        el('div', { class: 'pane-head' },
+          el('div', {}, el('h2', {}, 'Aufträge'), el('span', { class: 'muted' }, `${orders.length} von ${all.length} angezeigt`)),
+          el('div', { class: 'actions-right' },
+            el('button', { class: 'btn', onclick: () => exportCsv('auftraege', ['Termin', 'Kunde', 'Datei', 'Material', 'Ort', 'Status', 'Dauer (Min.)', 'Filament (g)', 'Notiz', 'Erstellt'],
+              orders.map((o) => [o.date, o.profiles?.username, o.file_name, o.material, o.location, STATUS_LABEL[o.status], o.order_estimates?.duration_min, o.order_estimates?.filament_g, o.admin_note, o.created_at])) }, 'CSV-Export'),
+            el('button', { class: 'btn primary', onclick: openWizard }, '+ Neuer Druckauftrag'))),
+        filters, el('div', { class: 'card' }, table));
     }
 
-    async function delOrder(o, pane) {
-      if (!confirm(`Bestellung von „${o.user}“ (${o.fileName}) wirklich löschen?`)) return;
-      try { await api('/orders/' + o.id, { method: 'DELETE' }); renderOrders(pane, true); } catch (e) { toast(e.message, true); }
-    }
-
-    /* ---------- Benutzerverwaltung (Chef) ---------- */
-    async function renderUsers() {
-      const pane = $('#paneUsers');
-      const { users } = await api('/users');
-      const form = el('form', { class: 'card inline-form', onsubmit: async (e) => {
-        e.preventDefault();
+    function editOrder(o) {
+      const err = el('p', { class: 'error' });
+      const statusSel = el('select', {}, STATUS.map(([v, l]) => el('option', { value: v, selected: o.status === v }, l)));
+      const date = el('input', { type: 'date', value: o.date, required: true });
+      const loc = el('select', {}, locations().map((l) => el('option', { value: l.name, selected: o.location === l.name }, l.name)));
+      const note = el('textarea', { maxlength: 500, placeholder: 'Sichtbar für den Kunden, z. B. „Bitte ab 16 Uhr abholen“' }, o.admin_note ?? '');
+      openOverlay(el('form', { class: 'stack', onsubmit: async (e) => {
+        e.preventDefault(); err.textContent = '';
         try {
-          await api('/users', { method: 'POST', json: { username: $('#nuName').value, password: $('#nuPass').value } });
-          toast('Benutzer angelegt'); renderUsers();
-        } catch (err) { toast(err.message, true); }
+          must(await sb.from('orders').update({ status: statusSel.value, date: date.value, location: loc.value, admin_note: note.value.trim() || null }).eq('id', o.id).select('id'));
+          closeOverlay(); toast('Auftrag gespeichert'); selectTab(currentTab, true);
+        } catch (x) { err.textContent = errMsg(x); }
       } },
-        el('label', {}, 'Neuer Benutzername', el('input', { id: 'nuName', required: true, minlength: 3, autocomplete: 'off' })),
-        el('label', {}, 'Passwort (min. 8 Zeichen)', el('input', { id: 'nuPass', type: 'text', required: true, minlength: 8, autocomplete: 'off' })),
-        el('button', { class: 'btn primary', type: 'submit' }, 'Benutzer anlegen'));
-      const rows = users.map((u) => el('tr', {},
-        el('td', {}, u.username), el('td', {}, u.role === 'admin' ? 'Chef' : 'Kunde'), el('td', {}, String(u.orders)),
-        el('td', { class: 'actions' },
-          el('button', { class: 'btn small', onclick: async () => {
-            const p = prompt(`Neues Passwort für ${u.username} (min. 8 Zeichen):`);
-            if (!p) return;
-            try { await api(`/users/${u.id}/password`, { method: 'POST', json: { password: p } }); toast('Passwort geändert'); } catch (e) { toast(e.message, true); }
-          } }, 'Passwort setzen'),
-          u.role === 'admin' ? '' : el('button', { class: 'btn small danger', onclick: async () => {
-            if (!confirm(`Benutzer „${u.username}“ samt allen Bestellungen löschen?`)) return;
-            try { await api('/users/' + u.id, { method: 'DELETE' }); renderUsers(); } catch (e) { toast(e.message, true); }
-          } }, 'Löschen'))));
-      pane.replaceChildren(
-        el('div', { class: 'pane-head' }, el('h2', {}, 'Benutzer')),
-        form,
-        el('div', { class: 'card tablewrap' }, el('table', {},
-          el('thead', {}, el('tr', {}, ['Benutzername', 'Rolle', 'Bestellungen', ''].map((c) => el('th', {}, c)))), el('tbody', {}, rows))));
+        el('h2', {}, 'Auftrag bearbeiten'),
+        el('p', { class: 'meta' }, el('b', {}, o.file_name), ` · ${o.profiles?.username ?? ''} · ${o.material}`),
+        el('label', {}, 'Status', statusSel), el('label', {}, 'Termin', date), el('label', {}, 'Abholort', loc),
+        el('label', {}, 'Notiz an den Kunden', note), err,
+        el('div', { class: 'dialog-actions' },
+          el('button', { class: 'btn', type: 'button', onclick: closeOverlay }, 'Abbrechen'),
+          el('div', { class: 'right' }, el('button', { class: 'btn primary', type: 'submit' }, 'Speichern')))));
     }
 
-    /* ---------- Dialoge ---------- */
-    let activePreview = null;
-    function openOverlay(node) {
-      $('#dialog').replaceChildren(node);
-      $('#overlay').classList.remove('hidden');
+    async function downloadFile(o) {
+      try {
+        const buf = await loadFile(o.file_path);
+        const a = el('a', { href: URL.createObjectURL(new Blob([buf], { type: 'application/octet-stream' })), download: o.file_name });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        logEvent('file.download', o.file_name, { order_id: o.id });
+      } catch (e) { toast(errMsg(e), true); }
     }
+
+    function deleteOrder(o) {
+      confirmDialog('Bestellung löschen?', `„${o.file_name}“ von ${o.profiles?.username ?? '?'} wird mit der Datei endgültig gelöscht.`, 'Löschen', async () => {
+        must(await sb.from('orders').delete().eq('id', o.id).select('id'));
+        await sb.storage.from('models').remove([o.file_path]);
+        toast('Bestellung gelöscht'); selectTab(currentTab, true);
+      });
+    }
+
+    /* ===================== Meine Bestellungen (Kunde) ===================== */
+    async function renderMine() {
+      const orders = must(await sb.from('orders').select('*').order('date', { ascending: false }));
+      const rows = orders.map((o) => {
+        const canvas = el('canvas', { class: 'thumb', title: 'Ziehen zum Drehen' });
+        new Thumb(canvas, () => loadModel(o));
+        return el('tr', {},
+          el('td', {}, canvas, el('div', { class: 'thumb-hint', title: o.file_name }, o.file_name)),
+          el('td', {}, el('b', {}, fmtDate(o.date))),
+          el('td', {}, o.material, el('span', { class: 'sub' }, o.location)),
+          el('td', {}, statusBadge(o.status)),
+          el('td', { class: 'wrap' }, o.admin_note ?? el('span', { class: 'muted' }, '–')),
+          el('td', { class: 'actions' }, el('div', {}, o.status === 'neu'
+            ? el('button', { class: 'btn small danger', onclick: () => confirmDialog('Bestellung stornieren?', `„${o.file_name}“ für ${fmtDate(o.date)} wird storniert.`, 'Stornieren', async () => {
+                must(await sb.rpc('cancel_order', { p_id: o.id })); toast('Bestellung storniert'); selectTab('mine', true);
+              }) }, 'Stornieren') : '')));
+      });
+      return el('div', {},
+        el('div', { class: 'pane-head' },
+          el('div', {}, el('h2', {}, 'Meine Bestellungen'), el('span', { class: 'muted' }, `${orders.length} ${orders.length === 1 ? 'Bestellung' : 'Bestellungen'}`)),
+          el('button', { class: 'btn primary', onclick: openWizard }, '+ Neuer Druckauftrag')),
+        el('div', { class: 'card' }, orders.length
+          ? el('div', { class: 'tablewrap' }, el('table', {},
+              el('thead', {}, el('tr', {}, ['Vorschau', 'Termin', 'Material / Ort', 'Status', 'Hinweis vom Chef', ''].map((c) => el('th', {}, c)))), el('tbody', {}, rows)))
+          : el('div', { class: 'empty' }, 'Noch keine Bestellungen. Starte mit „+ Neuer Druckauftrag“.')));
+    }
+
+    /* ===================== Benutzer (Chef) ===================== */
+    async function renderUsers() {
+      const [users, orders] = await Promise.all([
+        sb.from('profiles').select('*').order('role').order('username').then(must),
+        sb.from('orders').select('user_id, status').then(must),
+      ]);
+      const err = el('p', { class: 'error' });
+      const nName = el('input', { required: true, minlength: 3, maxlength: 32, pattern: '[A-Za-z0-9_.\\-]{3,32}', autocomplete: 'off' });
+      const nPass = el('input', { type: 'password', required: true, minlength: MIN_PASSWORD, maxlength: 72, autocomplete: 'new-password' });
+      const nRole = el('select', {}, el('option', { value: 'user' }, 'Kunde'), el('option', { value: 'admin' }, 'Chef'));
+      const form = el('form', { class: 'card inline-form', onsubmit: async (e) => {
+        e.preventDefault(); err.textContent = '';
+        try {
+          await adminCall({ action: 'create', username: nName.value.trim().toLowerCase(), password: nPass.value, role: nRole.value });
+          toast(`Benutzer „${nName.value.trim().toLowerCase()}“ angelegt`); selectTab('users', true);
+        } catch (x) { err.textContent = errMsg(x); }
+      } },
+        el('label', {}, 'Neuer Benutzername', nName),
+        el('label', {}, `Passwort (min. ${MIN_PASSWORD} Zeichen)`, nPass),
+        el('label', {}, 'Rolle', nRole),
+        el('button', { class: 'btn', type: 'button', onclick: () => { nPass.type = 'text'; nPass.value = randomPassword(); } }, 'Passwort erzeugen'),
+        el('button', { class: 'btn primary', type: 'submit' }, 'Benutzer anlegen'));
+
+      const act = (label, fn, cls = '') => el('button', { class: 'btn small ' + cls, onclick: fn }, label);
+      const run = async (body, done) => { try { await adminCall(body); toast(done); selectTab('users', true); } catch (x) { toast(errMsg(x), true); } };
+      const rows = users.map((u) => {
+        const self = u.id === me.id;
+        const mine = orders.filter((o) => o.user_id === u.id);
+        const roleSel = el('select', { disabled: self, 'aria-label': 'Rolle', onchange: (e) => run({ action: 'set_role', id: u.id, role: e.target.value }, 'Rolle geändert') },
+          el('option', { value: 'user', selected: u.role === 'user' }, 'Kunde'), el('option', { value: 'admin', selected: u.role === 'admin' }, 'Chef'));
+        return el('tr', {},
+          el('td', {}, el('b', {}, u.username), self ? el('span', { class: 'sub' }, '(du)') : ''),
+          el('td', {}, roleSel),
+          el('td', {}, el('span', { class: 'st ' + (u.locked ? 'st-gesperrt' : 'st-aktiv') }, u.locked ? 'Gesperrt' : 'Aktiv')),
+          el('td', {}, String(mine.length), el('span', { class: 'sub' }, `${mine.filter((o) => OPEN.includes(o.status)).length} offen`)),
+          el('td', {}, fmtTime(u.last_login)),
+          el('td', {}, fmtTime(u.created_at)),
+          el('td', { class: 'actions' }, el('div', {},
+            act('Bestellungen', () => { Object.assign(view.orders, { q: '', status: '', material: '', location: '', from: '', to: '', user: u.id }); selectTab('orders'); }),
+            act('Passwort setzen', () => passwordForUser(u)),
+            self ? '' : act(u.locked ? 'Entsperren' : 'Sperren', () => u.locked
+              ? run({ action: 'unlock', id: u.id }, `${u.username} entsperrt`)
+              : confirmDialog(`${u.username} sperren?`, 'Das Konto wird sofort abgemeldet und kann sich nicht mehr anmelden. Bestellungen bleiben erhalten.', 'Sperren', () => run({ action: 'lock', id: u.id }, `${u.username} gesperrt`))),
+            self ? '' : act('Abmelden', () => run({ action: 'signout', id: u.id }, `${u.username} überall abgemeldet`)),
+            self ? '' : act('Löschen', () => confirmDialog(`${u.username} löschen?`, `Das Konto, ${mine.length} Bestellung(en) und alle Dateien werden endgültig gelöscht. Das Protokoll bleibt erhalten.`, 'Endgültig löschen', () => run({ action: 'delete', id: u.id }, `${u.username} gelöscht`)), 'danger'))));
+      });
+      return el('div', {},
+        el('div', { class: 'pane-head' }, el('div', {}, el('h2', {}, 'Benutzer'), el('span', { class: 'muted' }, `${users.length} Konten`))),
+        form, err,
+        el('div', { class: 'card tablewrap' }, el('table', {},
+          el('thead', {}, el('tr', {}, ['Benutzer', 'Rolle', 'Status', 'Bestellungen', 'Letzte Anmeldung', 'Erstellt', ''].map((c) => el('th', {}, c)))),
+          el('tbody', {}, rows))));
+    }
+
+    function randomPassword() {
+      const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+      const r = crypto.getRandomValues(new Uint32Array(14));
+      return Array.from(r, (n) => abc[n % abc.length]).join('');
+    }
+
+    function passwordForUser(u) {
+      const err = el('p', { class: 'error' });
+      const pw = el('input', { type: 'text', required: true, minlength: MIN_PASSWORD, maxlength: 72, autocomplete: 'off', value: randomPassword() });
+      openOverlay(el('form', { class: 'stack', onsubmit: async (e) => {
+        e.preventDefault(); err.textContent = '';
+        try { await adminCall({ action: 'set_password', id: u.id, password: pw.value }); closeOverlay(); toast(`Neues Passwort für ${u.username} gesetzt`); }
+        catch (x) { err.textContent = errMsg(x); }
+      } },
+        el('h2', {}, `Passwort für ${u.username}`),
+        el('p', { class: 'meta' }, 'Gib das Passwort sicher weiter. Bestehende Anmeldungen des Benutzers werden beendet.'),
+        el('label', {}, `Neues Passwort (min. ${MIN_PASSWORD} Zeichen)`, pw), err,
+        el('div', { class: 'dialog-actions' },
+          el('button', { class: 'btn', type: 'button', onclick: closeOverlay }, 'Abbrechen'),
+          el('div', { class: 'right' }, el('button', { class: 'btn primary', type: 'submit' }, 'Passwort setzen')))));
+    }
+
+    /* ===================== Protokoll (Chef) ===================== */
+    const LOG_PAGE = 100;
+    function logQuery() {
+      const f = view.log;
+      let qb = sb.from('activity_log').select('*').order('at', { ascending: false }).order('id', { ascending: false });
+      if (f.group) qb = qb.in('action', GROUP_FILTER[f.group]);
+      if (f.actor) qb = qb.eq('actor_name', f.actor);
+      if (f.from) qb = qb.gte('at', new Date(f.from + 'T00:00:00').toISOString());
+      if (f.to) qb = qb.lt('at', new Date(addDays(f.to, 1) + 'T00:00:00').toISOString());
+      if (f.q.trim()) qb = qb.ilike('target', `%${f.q.trim().replace(/[%_\\]/g, (c) => '\\' + c)}%`);
+      return qb;
+    }
+    async function renderLog() {
+      const f = view.log;
+      f.rows = must(await logQuery().range(0, LOG_PAGE - 1)); f.done = f.rows.length < LOG_PAGE;
+      const users = must(await sb.from('profiles').select('username').order('username'));
+      const tbody = el('tbody', {});
+      const addRows = (rows) => tbody.append(...rows.map((l) => el('tr', {},
+        el('td', {}, fmtTime(l.at)),
+        el('td', {}, l.actor_name || '–'),
+        el('td', {}, el('span', { class: 'st ' + (l.action === 'login.failed' || /delete|lock$/.test(l.action) ? 'st-abgelehnt' : 'st-abgeholt') }, ACTIONS[l.action] || l.action)),
+        el('td', { class: 'wrap' }, l.target || ''),
+        el('td', { class: 'details' }, fmtDetails(l.details)))));
+      addRows(f.rows);
+      const more = el('button', { class: 'btn small', onclick: async () => {
+        more.disabled = true;
+        try {
+          const next = must(await logQuery().range(f.rows.length, f.rows.length + LOG_PAGE - 1));
+          f.rows.push(...next); addRows(next);
+          if (next.length < LOG_PAGE) more.remove(); else more.disabled = false;
+        } catch (e) { toast(errMsg(e), true); more.disabled = false; }
+      } }, 'Mehr laden');
+      const set = (k) => (e) => { f[k] = e.target.value; selectTab('log', true); };
+      let t;
+      const filters = el('div', { class: 'card filters' },
+        el('label', {}, 'Bereich', el('select', { onchange: set('group') }, ACTION_GROUPS.map(([v, l]) => el('option', { value: v, selected: f.group === v }, l)))),
+        el('label', {}, 'Wer', el('select', { onchange: set('actor') }, el('option', { value: '' }, 'Alle'), el('option', { value: 'anonym', selected: f.actor === 'anonym' }, 'anonym (Fehlversuche)'),
+          el('option', { value: 'System', selected: f.actor === 'System' }, 'System'), users.map((u) => el('option', { value: u.username, selected: f.actor === u.username }, u.username)))),
+        el('label', {}, 'Von', el('input', { type: 'date', value: f.from, onchange: set('from') })),
+        el('label', {}, 'Bis', el('input', { type: 'date', value: f.to, onchange: set('to') })),
+        el('label', { class: 'grow' }, 'Ziel enthält', el('input', { type: 'search', value: f.q, placeholder: 'Dateiname, Benutzer …',
+          oninput: (e) => { clearTimeout(t); const v = e.target.value; t = setTimeout(() => { f.q = v; selectTab('log', true).then(() => { const i = $('#pane input[type=search]'); i.focus(); i.setSelectionRange(v.length, v.length); }); }, 300); } })),
+        el('button', { class: 'btn small', onclick: () => { Object.assign(f, { group: '', actor: '', from: '', to: '', q: '' }); selectTab('log'); } }, 'Zurücksetzen'));
+      return el('div', {},
+        el('div', { class: 'pane-head' },
+          el('div', {}, el('h2', {}, 'Protokoll'), el('span', { class: 'muted' }, 'Jede Aktion wird gespeichert und kann nicht verändert oder gelöscht werden.')),
+          el('button', { class: 'btn', onclick: async () => {
+            try {
+              const rows = must(await logQuery().limit(5000));
+              exportCsv('protokoll', ['Zeit', 'Wer', 'Aktion', 'Ziel', 'Details'], rows.map((l) => [l.at, l.actor_name, ACTIONS[l.action] || l.action, l.target, fmtDetails(l.details)]));
+            } catch (e) { toast(errMsg(e), true); }
+          } }, 'CSV-Export')),
+        filters,
+        el('div', { class: 'card' }, f.rows.length
+          ? el('div', {}, el('div', { class: 'tablewrap' }, el('table', {},
+              el('thead', {}, el('tr', {}, ['Zeit', 'Wer', 'Aktion', 'Ziel', 'Details'].map((c) => el('th', {}, c)))), tbody)),
+              f.done ? '' : el('div', { class: 'more' }, more))
+          : el('div', { class: 'empty' }, 'Keine Einträge für diese Filter.')));
+    }
+
+    function exportCsv(name, head, rows) {
+      const cell = (v) => {
+        let s = v == null ? '' : String(v);
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // Schutz gegen Formel-Injection in Excel
+        return '"' + s.replace(/"/g, '""') + '"';
+      };
+      const csv = '﻿' + [head, ...rows].map((r) => r.map(cell).join(';')).join('\r\n');
+      const a = el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: `${name}-${berlinToday()}.csv` });
+      document.body.append(a); a.click(); a.remove();
+    }
+
+    /* ===================== Einstellungen (Chef) ===================== */
+    async function renderSettings() {
+      options = must(await sb.from('options').select('*').order('sort').order('name'));
+      const save = async (row, patch) => {
+        try { must(await sb.from('options').update(patch).eq('kind', row.kind).eq('name', row.name).select('name')); toast('Gespeichert'); selectTab('settings', true); }
+        catch (e) { toast(errMsg(e), true); }
+      };
+      const add = async (rec, form) => {
+        try { must(await sb.from('options').insert(rec).select('name')); toast('Hinzugefügt'); form.reset(); selectTab('settings', true); }
+        catch (e) { toast(errMsg(e), true); }
+      };
+      const matRows = materials().map((m) => {
+        const d = el('input', { type: 'number', step: '0.01', min: '0.5', max: '3', value: m.density });
+        const fl = el('input', { type: 'number', step: '0.1', min: '1', max: '40', value: m.flow });
+        return el('tr', {},
+          el('td', {}, el('b', {}, m.name)), el('td', {}, d), el('td', {}, fl),
+          el('td', {}, el('input', { type: 'checkbox', checked: m.active, 'aria-label': 'aktiv', onchange: (e) => save(m, { active: e.target.checked }) })),
+          el('td', {}, el('button', { class: 'btn small', onclick: () => save(m, { density: Number(d.value), flow: Number(fl.value) }) }, 'Speichern')));
+      });
+      const locRows = locations().map((l) => el('tr', {},
+        el('td', {}, el('b', {}, l.name)),
+        el('td', {}, el('input', { type: 'checkbox', checked: l.active, 'aria-label': 'aktiv', onchange: (e) => save(l, { active: e.target.checked }) }))));
+      const mName = el('input', { class: 'name', required: true, maxlength: 40, placeholder: 'z. B. ASA' });
+      const mD = el('input', { type: 'number', step: '0.01', min: '0.5', max: '3', required: true, placeholder: '1.07' });
+      const mF = el('input', { type: 'number', step: '0.1', min: '1', max: '40', required: true, placeholder: '6' });
+      const lName = el('input', { class: 'name', required: true, maxlength: 40, placeholder: 'z. B. München' });
+      const matForm = el('form', { class: 'inline-form', onsubmit: (e) => { e.preventDefault(); add({ kind: 'material', name: mName.value.trim(), density: Number(mD.value), flow: Number(mF.value), sort: materials().length + 1 }, matForm); } },
+        el('label', {}, 'Name', mName), el('label', {}, 'Dichte g/cm³', mD), el('label', {}, 'Durchsatz mm³/s', mF), el('button', { class: 'btn primary', type: 'submit' }, 'Hinzufügen'));
+      const locForm = el('form', { class: 'inline-form', onsubmit: (e) => { e.preventDefault(); add({ kind: 'location', name: lName.value.trim(), sort: locations().length + 1 }, locForm); } },
+        el('label', {}, 'Name', lName), el('button', { class: 'btn primary', type: 'submit' }, 'Hinzufügen'));
+      return el('div', {},
+        el('div', { class: 'pane-head' }, el('div', {}, el('h2', {}, 'Einstellungen'), el('span', { class: 'muted' }, 'Inaktive Einträge sind im Bestell-Assistenten nicht mehr wählbar. Alle Änderungen werden protokolliert.'))),
+        el('div', { class: 'settings-grid' },
+          el('div', { class: 'card panel' }, el('h3', {}, 'Materialien'),
+            el('div', { class: 'tablewrap' }, el('table', {}, el('thead', {}, el('tr', {}, ['Name', 'Dichte', 'Durchsatz', 'Aktiv', ''].map((c) => el('th', {}, c)))), el('tbody', {}, matRows))), matForm),
+          el('div', { class: 'card panel' }, el('h3', {}, 'Abholorte'),
+            el('div', { class: 'tablewrap' }, el('table', {}, el('thead', {}, el('tr', {}, ['Name', 'Aktiv'].map((c) => el('th', {}, c)))), el('tbody', {}, locRows))), locForm,
+            el('p', { class: 'meta' }, `Drucker: ${PRINTER.name}, Bauraum ${PRINTER.volume.join(' × ')} mm.`))));
+    }
+
+    /* ===================== Dialoge ===================== */
+    function openOverlay(node) { $('#dialog').replaceChildren(node); $('#overlay').classList.remove('hidden'); const f = $('#dialog input, #dialog select, #dialog textarea, #dialog button'); if (f) f.focus(); }
     function closeOverlay() {
       if (activePreview) { activePreview.destroy(); activePreview = null; }
-      $('#overlay').classList.add('hidden');
-      $('#dialog').replaceChildren();
+      $('#overlay').classList.add('hidden'); $('#dialog').replaceChildren();
     }
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#overlay').classList.contains('hidden')) closeOverlay(); });
 
-    function openPasswordDialog() {
+    function confirmDialog(title, text, okLabel, action) {
       const err = el('p', { class: 'error' });
-      const form = el('form', { class: 'stack', onsubmit: async (e) => {
-        e.preventDefault();
-        try {
-          await api('/password', { method: 'POST', json: { oldPassword: $('#pwOld').value, newPassword: $('#pwNew').value } });
-          closeOverlay(); toast('Passwort geändert');
-        } catch (x) { err.textContent = x.message; }
-      } },
-        el('h2', {}, 'Passwort ändern'),
-        el('label', {}, 'Altes Passwort', el('input', { id: 'pwOld', type: 'password', autocomplete: 'current-password', required: true })),
-        el('label', {}, 'Neues Passwort (min. 8 Zeichen)', el('input', { id: 'pwNew', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 })),
-        err,
-        el('div', { class: 'dialog-actions' },
-          el('button', { class: 'btn', type: 'button', onclick: closeOverlay }, 'Abbrechen'),
-          el('button', { class: 'btn primary', type: 'submit' }, 'Speichern')));
-      openOverlay(form);
+      const ok = el('button', { class: 'btn danger solid', type: 'button', onclick: async () => {
+        ok.disabled = true; err.textContent = '';
+        try { await action(); closeOverlay(); } catch (e) { err.textContent = errMsg(e); ok.disabled = false; }
+      } }, okLabel);
+      openOverlay(el('div', { class: 'stack' }, el('h2', {}, title), el('p', {}, text), err,
+        el('div', { class: 'dialog-actions' }, el('button', { class: 'btn', type: 'button', onclick: closeOverlay }, 'Abbrechen'), el('div', { class: 'right' }, ok))));
     }
 
-    /* ---------- Bestell-Assistent ---------- */
+    function openPasswordDialog() {
+      const err = el('p', { class: 'error' });
+      const oldPw = el('input', { type: 'password', autocomplete: 'current-password', required: true, maxlength: 72 });
+      const newPw = el('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: MIN_PASSWORD, maxlength: 72 });
+      openOverlay(el('form', { class: 'stack', onsubmit: async (e) => {
+        e.preventDefault(); err.textContent = '';
+        try {
+          const check = await sb.auth.signInWithPassword({ email: `${me.username}@${CONFIG.USER_EMAIL_DOMAIN}`, password: oldPw.value });
+          if (check.error) throw new Error('Das alte Passwort stimmt nicht.');
+          const { error } = await sb.auth.updateUser({ password: newPw.value });
+          if (error) throw error;
+          await logEvent('password.change');
+          closeOverlay(); toast('Passwort geändert');
+        } catch (x) { err.textContent = errMsg(x); }
+      } },
+        el('h2', {}, 'Passwort ändern'),
+        el('label', {}, 'Altes Passwort', oldPw),
+        el('label', {}, `Neues Passwort (min. ${MIN_PASSWORD} Zeichen)`, newPw), err,
+        el('div', { class: 'dialog-actions' },
+          el('button', { class: 'btn', type: 'button', onclick: closeOverlay }, 'Abbrechen'),
+          el('div', { class: 'right' }, el('button', { class: 'btn primary', type: 'submit' }, 'Speichern')))));
+    }
+
+    /* ===================== Bestell-Assistent ===================== */
     function openWizard() {
       const data = { file: null, fileName: '', size: null, material: null, location: null, date: null };
       const STEPS = ['Datei', 'Material', 'Ort', 'Datum', 'Prüfen'];
+      const today = berlinToday(), minDate = addDays(today, MIN_DAYS_AHEAD);
       let step = 0, weekOffset = 0;
+      const mats = materials().filter((m) => m.active).map((m) => m.name);
+      const locs = locations().filter((l) => l.active).map((l) => l.name);
 
-      const frame = (title, body, { next = 'Weiter', canNext, onNext, last } = {}) => {
+      const frame = (title, body, { canNext, onNext, last } = {}) => {
         const bar = el('ol', { class: 'steps' }, STEPS.map((_, i) => el('li', { class: i < step ? 'done' : i === step ? 'now' : '' })));
-        const back = step > 0
-          ? el('button', { class: 'btn', type: 'button', onclick: () => go(step - 1) }, '← Zurück')
+        const back = step > 0 ? el('button', { class: 'btn', type: 'button', onclick: () => go(step - 1) }, '← Zurück')
           : el('button', { class: 'btn', type: 'button', onclick: closeOverlay }, 'Abbrechen');
-        const nextBtn = el('button', { class: 'btn primary', id: 'nextBtn', disabled: !canNext, onclick: onNext || (() => go(step + 1)) }, last ? 'Bestellen' : next + ' →');
-        return el('div', {}, bar,
-          el('div', { class: 'stepno' }, `Schritt ${step + 1} von ${STEPS.length}`),
-          el('h2', {}, title), body,
+        const nextBtn = el('button', { class: 'btn primary', id: 'nextBtn', disabled: !canNext, onclick: onNext || (() => go(step + 1)) }, last ? 'Bestellen' : 'Weiter →');
+        return el('div', {}, bar, el('div', { class: 'stepno' }, `Schritt ${step + 1} von ${STEPS.length}`), el('h2', {}, title), body,
           el('div', { class: 'dialog-actions' }, back, el('div', { class: 'right' }, nextBtn)));
       };
       const enable = (on) => { const b = $('#nextBtn'); if (b) b.disabled = !on; };
+      const go = (i) => { if (activePreview) { activePreview.destroy(); activePreview = null; } step = i; render(); };
+      const render = () => [renderFile, () => renderChoice('Aus welchem Material soll gedruckt werden?', mats, 'material'),
+        () => renderChoice('Wo soll der Druck abgeholt werden?', locs, 'location'), renderDate, renderSummary][step]();
 
-      function go(i) {
-        if (activePreview) { activePreview.destroy(); activePreview = null; }
-        step = i; render();
-      }
-
-      function render() {
-        if (step === 0) renderFile();
-        else if (step === 1) renderChoice('Aus welchem Material soll gedruckt werden?', config.materials, 'material');
-        else if (step === 2) renderChoice('Wo soll der Druck abgeholt werden?', config.locations, 'location');
-        else if (step === 3) renderDate();
-        else renderSummary();
-      }
-
-      /* 1: Datei */
       function renderFile() {
-        const info = el('p', { class: 'meta' });
-        const holder = el('div', { class: 'preview3d' });
+        const info = el('p', { class: 'meta' }), holder = el('div', { class: 'preview3d hidden' });
         const input = el('input', { type: 'file', accept: '.stl,.obj', class: 'hidden' });
         const drop = el('div', { class: 'drop', tabindex: 0, role: 'button' },
           el('strong', {}, 'Datei auswählen oder hierher ziehen'), el('br'),
-          el('span', {}, `.stl oder .obj · max. ${config.maxUploadMB} MB`),
-          el('br'), el('span', { class: 'meta' }, 'In Blender: Datei → Exportieren → STL'));
+          el('span', {}, `.stl oder .obj · max. ${MAX_UPLOAD_MB} MB`), el('br'),
+          el('span', { class: 'meta' }, 'In Blender: Datei → Exportieren → STL'));
         const err = el('p', { class: 'error' });
-
         const take = async (f) => {
           err.textContent = '';
           if (!f) return;
           if (!/\.(stl|obj)$/i.test(f.name)) { err.textContent = 'Bitte eine .stl- oder .obj-Datei wählen.'; return; }
-          if (f.size > config.maxUploadMB * 1024 * 1024) { err.textContent = 'Die Datei ist zu groß.'; return; }
+          if (f.size > MAX_UPLOAD_MB * 1024 * 1024) { err.textContent = 'Die Datei ist zu groß.'; return; }
           try {
             const { geometry, size } = parseModel(await f.arrayBuffer(), f.name);
-            data.file = f; data.fileName = f.name; data.size = size;
+            data.file = f; data.fileName = f.name.slice(0, 120); data.size = size;
             if (!activePreview) activePreview = new Preview(holder);
-            holder.classList.remove('hidden');
-            activePreview.setGeometry(geometry);
+            holder.classList.remove('hidden'); activePreview.setGeometry(geometry);
             info.replaceChildren(el('b', {}, f.name), ` · ${size.map((v) => v.toFixed(0)).join(' × ')} mm · Mit der Maus drehen, mit dem Mausrad zoomen`);
-            const [bx, by, bz] = config.printer.volume;
-            const flat = (size[0] <= bx && size[1] <= by) || (size[0] <= by && size[1] <= bx);
-            if (!(flat && size[2] <= bz)) { err.textContent = `Achtung: Das Modell ist größer als der Bauraum (${bx} × ${by} × ${bz} mm).`; enable(false); }
-            else enable(true);
+            const [bx, by, bz] = PRINTER.volume;
+            const fits = ((size[0] <= bx && size[1] <= by) || (size[0] <= by && size[1] <= bx)) && size[2] <= bz;
+            if (!fits) { err.textContent = `Das Modell ist größer als der Bauraum (${bx} × ${by} × ${bz} mm).`; enable(false); } else enable(true);
           } catch (e) { err.textContent = 'Datei konnte nicht gelesen werden: ' + e.message; enable(false); }
         };
         input.addEventListener('change', () => take(input.files[0]));
@@ -761,96 +1143,79 @@
         drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
         drop.addEventListener('dragleave', () => drop.classList.remove('over'));
         drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); take(e.dataTransfer.files[0]); });
-
         openOverlay(frame('Deine 3D-Datei', el('div', { class: 'stack' }, drop, input, holder, info, err), { canNext: !!data.file }));
-        holder.classList.add('hidden');
         if (data.file) take(data.file);
       }
 
-      /* 2 + 3: Auswahl-Karten */
-      function renderChoice(title, options, key) {
+      function renderChoice(title, opts, key) {
+        if (opts.length === 1 && !data[key]) data[key] = opts[0];
         const wrap = el('div', { class: 'choices' });
-        options.forEach((o) => {
+        for (const o of opts) {
           const b = el('button', { class: 'choice', type: 'button', 'aria-pressed': String(data[key] === o), onclick: () => {
-            data[key] = o;
-            wrap.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
-            enable(true);
+            data[key] = o; wrap.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b))); enable(true);
           } }, o);
           wrap.append(b);
-        });
-        if (options.length === 1 && !data[key]) data[key] = options[0]; // nur eine Möglichkeit -> vorausgewählt
-        wrap.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c.textContent === data[key])));
-        openOverlay(frame(title, wrap, { canNext: !!data[key] }));
+        }
+        openOverlay(frame(title, opts.length ? wrap : el('p', { class: 'error' }, 'Derzeit ist nichts verfügbar.'), { canNext: !!data[key] }));
       }
 
-      /* 4: Datum – Wochenansicht, erste 3 Tage gesperrt */
       function renderDate() {
-        const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
-        const ymd = (d) => d.toISOString().slice(0, 10);
-        const today = parse(config.today);
-        const wd = (today.getUTCDay() + 6) % 7; // Montag = 0
-        const weekStart = new Date(today); weekStart.setUTCDate(today.getUTCDate() - wd + weekOffset * 7);
-
+        const t = parseYmd(today), wd = (t.getUTCDay() + 6) % 7;
+        const weekStart = new Date(t); weekStart.setUTCDate(t.getUTCDate() - wd + weekOffset * 7);
         const grid = el('div', { class: 'week' });
+        const label = el('p', { class: 'meta' }, data.date ? 'Gewählt: ' + fmtDate(data.date) : 'Bitte einen Tag wählen.');
         for (let i = 0; i < 7; i++) {
           const d = new Date(weekStart); d.setUTCDate(weekStart.getUTCDate() + i);
-          const s = ymd(d);
-          const blocked = s < config.minDate;
-          const b = el('button', { class: 'day', type: 'button', disabled: blocked,
-            title: blocked ? 'Noch nicht verfügbar' : '', 'aria-pressed': String(data.date === s),
-            onclick: () => {
-              data.date = s;
-              grid.querySelectorAll('.day').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
-              label.textContent = 'Gewählt: ' + fmtDate(s);
-              enable(true);
-            } },
+          const s = ymd(d), blocked = s < minDate;
+          const b = el('button', { class: 'wday', type: 'button', disabled: blocked, title: blocked ? 'Noch nicht verfügbar' : '', 'aria-pressed': String(data.date === s),
+            onclick: () => { data.date = s; grid.querySelectorAll('.wday').forEach((c) => c.setAttribute('aria-pressed', String(c === b))); label.textContent = 'Gewählt: ' + fmtDate(s); enable(true); } },
             el('span', { class: 'wd' }, d.toLocaleDateString('de-DE', { weekday: 'short', timeZone: 'UTC' })),
             el('span', { class: 'dn' }, String(d.getUTCDate())),
             el('span', { class: 'mo' }, d.toLocaleDateString('de-DE', { month: 'short', timeZone: 'UTC' })));
           grid.append(b);
         }
-        const label = el('p', { class: 'meta' }, data.date ? 'Gewählt: ' + fmtDate(data.date) : 'Bitte einen Tag wählen.');
         const range = `${weekStart.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', timeZone: 'UTC' })} – ${new Date(weekStart.getTime() + 6 * 864e5).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' })}`;
         const nav = el('div', { class: 'weekhead' },
           el('button', { class: 'btn small', type: 'button', disabled: weekOffset <= 0, onclick: () => { weekOffset--; renderDate(); } }, '‹ Woche'),
           el('strong', {}, range),
-          el('button', { class: 'btn small', type: 'button', onclick: () => { weekOffset++; renderDate(); } }, 'Woche ›'));
-        const note = el('p', { class: 'meta' }, `Die ersten 3 Tage ab heute sind grau und nicht wählbar. Frühester Termin: ${fmtDate(config.minDate)}.`);
-        openOverlay(frame('Wunschtermin', el('div', { class: 'stack' }, nav, grid, label, note), { canNext: !!data.date }));
+          el('button', { class: 'btn small', type: 'button', disabled: weekOffset >= 52, onclick: () => { weekOffset++; renderDate(); } }, 'Woche ›'));
+        openOverlay(frame('Wunschtermin', el('div', { class: 'stack' }, nav, grid, label,
+          el('p', { class: 'meta' }, `Die ersten 3 Tage ab heute sind nicht wählbar. Frühester Termin: ${fmtDate(minDate)}.`)), { canNext: !!data.date }));
       }
 
-      /* 5: Zusammenfassung */
       function renderSummary() {
-        const sum = el('dl', { class: 'summary' },
-          el('dt', {}, 'Benutzer'), el('dd', {}, me.username),
-          el('dt', {}, 'Datei'), el('dd', {}, `${data.fileName} (${data.size.map((v) => v.toFixed(0)).join(' × ')} mm)`),
-          el('dt', {}, 'Material'), el('dd', {}, data.material),
-          el('dt', {}, 'Ort'), el('dd', {}, data.location),
-          el('dt', {}, 'Datum'), el('dd', {}, fmtDate(data.date)));
         const err = el('p', { class: 'error' });
-        const body = el('div', { class: 'stack' }, sum, err,
-          el('p', { class: 'meta' }, 'Zum Ändern kannst du mit „Zurück“ zu jedem Schritt gehen.'));
-        openOverlay(frame('Bestellung prüfen', body, { last: true, canNext: true, onNext: async () => {
-          const b = $('#nextBtn'); b.disabled = true; b.textContent = 'Sende …'; err.textContent = '';
-          const fd = new FormData();
-          fd.append('material', data.material); fd.append('location', data.location); fd.append('date', data.date);
-          fd.append('file', data.file, data.fileName);
+        openOverlay(frame('Bestellung prüfen', el('div', { class: 'stack' },
+          el('dl', { class: 'summary' },
+            el('dt', {}, 'Benutzer'), el('dd', {}, me.username),
+            el('dt', {}, 'Datei'), el('dd', {}, `${data.fileName} (${data.size.map((v) => v.toFixed(0)).join(' × ')} mm)`),
+            el('dt', {}, 'Material'), el('dd', {}, data.material),
+            el('dt', {}, 'Ort'), el('dd', {}, data.location),
+            el('dt', {}, 'Datum'), el('dd', {}, fmtDate(data.date))),
+          err, el('p', { class: 'meta' }, 'Zum Ändern kannst du mit „Zurück“ zu jedem Schritt gehen.')),
+        { last: true, canNext: true, onNext: async () => {
+          const b = $('#nextBtn'); b.disabled = true; b.textContent = 'Lade hoch …'; err.textContent = '';
+          const ext = data.fileName.toLowerCase().endsWith('.obj') ? 'obj' : 'stl';
+          const path = `${me.id}/${crypto.randomUUID()}.${ext}`;
           try {
-            await api('/orders', { method: 'POST', form: fd });
+            must(await sb.storage.from('models').upload(path, data.file, { contentType: 'application/octet-stream', upsert: false }));
+            b.textContent = 'Sende …';
+            const res = await sb.from('orders').insert({ user_id: me.id, file_path: path, file_name: data.fileName, material: data.material, location: data.location, date: data.date }).select('id');
+            if (res.error) { await sb.storage.from('models').remove([path]); throw res.error; }
             closeOverlay(); toast('Bestellung aufgegeben ✓');
-            selectTab(me.role === 'admin' ? 'orders' : 'mine');
-          } catch (e) { err.textContent = e.message; b.disabled = false; b.textContent = 'Bestellen'; }
+            selectTab(me.role === 'admin' ? currentTab : 'mine');
+          } catch (e) { err.textContent = errMsg(e); b.disabled = false; b.textContent = 'Bestellen'; }
         } }));
       }
-
       render();
     }
 
-    /* ---------- Start ---------- */
-    if (window.DEMO) { $('#demoNote').classList.remove('hidden'); $('#demoTag').classList.remove('hidden'); }
-    (async () => {
-      try { const { user } = await api('/me'); user ? await start(user) : showLogin(); } catch { showLogin(); }
-    })();
+    /* ===================== Start ===================== */
+    if (!configured) showOnly('#setupView');
+    else {
+      sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT' && me) showLogin('Du wurdest abgemeldet.'); });
+      start('session.resume').catch((e) => showLogin(errMsg(e)));
+    }
   </script>
 </body>
 </html>

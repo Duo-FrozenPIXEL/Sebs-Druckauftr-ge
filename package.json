@@ -1,18 +1,10 @@
 {
   "name": "druckservice",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "2.0.0",
+  "private": true,
+  "description": "3D-Druck-Service: statische Seite (GitHub Pages) mit Supabase als Backend",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "dependencies": {
-    "bcryptjs": "^3.0.3",
-    "express": "^5.3.0",
-    "multer": "^2.5.0",
-    "three": "^0.187.0"
+    "csp": "node tools/csp.mjs",
+    "csp:check": "node tools/csp.mjs --check"
   }
 }
