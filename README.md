@@ -27,3 +27,18 @@ WICHTIG: Ohne HTTPS würden Passwörter unverschlüsselt übertragen.
 ## Hinweis zur Dauer
 Die Dauer ist eine Schätzung aus Volumen, Oberfläche, Höhe und Überhängen (Stützen) mit typischen
 Werten für den Prusa Core One+ (Gen2). Sie ersetzt keinen echten Slicer (PrusaSlicer).
+
+## Demo auf GitHub Pages
+Die Webseite liegt in public/index.html (CSS und JavaScript sind direkt darin eingebettet).
+Bei jedem Push auf main veröffentlicht .github/workflows/pages.yml den Ordner public/ auf GitHub Pages:
+https://duo-frozenpixel.github.io/Sebs-Druckauftr-ge/
+
+Einmalig nötig: Repository → Settings → Pages → "Source" auf **GitHub Actions** stellen.
+
+GitHub Pages kann keinen Node-Server ausführen. Dort läuft die Seite deshalb automatisch im
+Demo-Modus mit Beispieldaten (nichts wird gespeichert):
+- Anmelden als **chef** → Chef-Ansicht (alle Bestellungen, Benutzerverwaltung)
+- Anmelden als **anna**, **max** oder einem anderen Namen → Kunden-Ansicht (eigene Bestellungen, Bestell-Assistent)
+- Passwort beliebig
+
+Den Demo-Modus kann man auch lokal testen: http://localhost:3000/?demo

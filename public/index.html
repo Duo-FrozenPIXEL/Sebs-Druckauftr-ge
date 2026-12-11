@@ -51,6 +51,9 @@
     .tab { font: inherit; font-weight: 600; background: none; border: 0; padding: 8px 14px; border-radius: 8px; color: var(--muted); cursor: pointer; }
     .tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
     .who { display: flex; align-items: center; gap: 8px; }
+    .demo-note { background: var(--accent-soft); color: var(--ink); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+    .demo-note b { color: var(--accent); }
+    .demo-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); }
     .badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
 
     .content { max-width: 1280px; margin: 0 auto; padding: 22px 20px 60px; }
@@ -126,11 +129,17 @@
       .day .dn { font-size: 17px; }
     }
   </style>
-  <script type="importmap">
-  { "imports": {
-      "three": "/vendor/three/build/three.module.js",
-      "three/addons/": "/vendor/three/examples/jsm/"
-  } }
+  <script>
+    // Demo-Modus: automatisch auf GitHub Pages (kein Server) oder mit ?demo in der Adresse
+    window.DEMO = location.hostname.endsWith('github.io') || new URLSearchParams(location.search).has('demo');
+    // three.js: lokal vom Server (node_modules), im Demo-Modus vom CDN
+    (() => {
+      const base = window.DEMO ? 'https://cdn.jsdelivr.net/npm/three@0.187.0/' : '/vendor/three/';
+      const s = document.createElement('script');
+      s.type = 'importmap';
+      s.textContent = JSON.stringify({ imports: { three: base + 'build/three.module.js', 'three/addons/': base + 'examples/jsm/' } });
+      document.currentScript.after(s);
+    })();
   </script>
 </head>
 <body>
@@ -140,6 +149,10 @@
       <div class="logo">▣</div>
       <h1>3D-Druck Service</h1>
       <p class="muted">Bitte melde dich an.</p>
+      <p id="demoNote" class="demo-note hidden">
+        <b>Demo-Ansicht</b> mit Beispieldaten – nichts wird gespeichert.<br>
+        Benutzer <b>chef</b> zeigt die Chef-Ansicht, <b>anna</b> (oder jeder andere Name) die Kunden-Ansicht. Passwort beliebig.
+      </p>
       <label>Benutzername
         <input id="loginUser" name="username" autocomplete="username" required autofocus>
       </label>
@@ -154,7 +167,7 @@
   <!-- App -->
   <div id="appView" class="hidden">
     <header class="topbar">
-      <div class="brand"><span class="logo sm">▣</span> 3D-Druck Service</div>
+      <div class="brand"><span class="logo sm">▣</span> 3D-Druck Service <span id="demoTag" class="demo-tag hidden">DEMO</span></div>
       <nav id="tabs" class="tabs"></nav>
       <div class="who">
         <span id="whoName"></span><span id="whoRole" class="badge"></span>
@@ -360,6 +373,123 @@
       }
     }
 
+    /* ===== Demo-Backend (nur GitHub Pages / ?demo) ===== */
+    // Ahmt die Server-API mit Beispieldaten im Browser nach, damit alle Ansichten ohne Server sichtbar sind.
+    const demo = (() => {
+      // Prisma aus einem 2D-Umriss (sternförmig um den Mittelpunkt) als binäre STL-Datei
+      function prismSTL(outline, height) {
+        const tris = [];
+        const n = outline.length;
+        for (let i = 0; i < n; i++) {
+          const [x1, y1] = outline[i], [x2, y2] = outline[(i + 1) % n];
+          tris.push([[0, 0, 0], [x2, y2, 0], [x1, y1, 0]]);
+          tris.push([[0, 0, height], [x1, y1, height], [x2, y2, height]]);
+          tris.push([[x1, y1, 0], [x2, y2, 0], [x2, y2, height]]);
+          tris.push([[x1, y1, 0], [x2, y2, height], [x1, y1, height]]);
+        }
+        const buf = new ArrayBuffer(84 + tris.length * 50), dv = new DataView(buf);
+        dv.setUint32(80, tris.length, true);
+        tris.forEach((t, k) => {
+          const o = 84 + k * 50;
+          const u = [0, 1, 2].map((j) => t[1][j] - t[0][j]), v = [0, 1, 2].map((j) => t[2][j] - t[0][j]);
+          const nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
+          const len = Math.hypot(nx, ny, nz) || 1;
+          [nx / len, ny / len, nz / len, ...t.flat()].forEach((f, j) => dv.setFloat32(o + j * 4, f, true));
+        });
+        return buf;
+      }
+      const circle = (r, n = 48) => Array.from({ length: n }, (_, i) => [r * Math.cos((i / n) * 2 * Math.PI), r * Math.sin((i / n) * 2 * Math.PI)]);
+      const gear = (r, teeth = 14) => Array.from({ length: teeth * 4 }, (_, i) => {
+        const a = (i / (teeth * 4)) * 2 * Math.PI, rr = i % 4 < 2 ? r : r * 0.82;
+        return [rr * Math.cos(a), rr * Math.sin(a)];
+      });
+      const rect = (w, d) => [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
+
+      const today = new Date();
+      const ymd = (d) => d.toISOString().slice(0, 10);
+      const plus = (n) => { const d = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())); d.setUTCDate(d.getUTCDate() + n); return ymd(d); };
+
+      let nextId = 100;
+      const users = [
+        { id: 'u1', username: 'chef', role: 'admin', created: plus(-60) },
+        { id: 'u2', username: 'anna', role: 'user', created: plus(-30) },
+        { id: 'u3', username: 'max', role: 'user', created: plus(-12) },
+      ];
+      const files = {
+        o1: prismSTL(gear(30), 8),
+        o2: prismSTL(circle(25), 80),
+        o3: prismSTL(rect(60, 40), 20),
+        o4: prismSTL(gear(18, 10), 12),
+      };
+      const orders = [
+        { id: 'o1', userId: 'u2', user: 'anna', fileName: 'zahnrad.stl', material: 'PLA', location: 'Germering', date: plus(4), durationMin: 74, filamentBaseG: 18.5, created: plus(-2) },
+        { id: 'o2', userId: 'u3', user: 'max', fileName: 'vase.stl', material: 'PETG', location: 'Germering', date: plus(6), durationMin: 212, filamentBaseG: 61.2, created: plus(-1) },
+        { id: 'o3', userId: 'u2', user: 'anna', fileName: 'halterung.stl', material: 'PLA', location: 'Germering', date: plus(9), durationMin: 128, filamentBaseG: 39.8, created: plus(0) },
+        { id: 'o4', userId: 'u3', user: 'max', fileName: 'kleines-zahnrad.stl', material: 'PETG', location: 'Germering', date: plus(12), durationMin: 41, filamentBaseG: 7.9, created: plus(0) },
+      ];
+      let current = null;
+
+      const ok = (data) => ({ ok: true, status: 200, data });
+      const fail = (status, error) => ({ ok: false, status, data: { error } });
+      const view = (o) => current.role === 'admin'
+        ? { ...o, filamentG: Math.round(o.filamentBaseG * 1.2 * 10) / 10 }
+        : { id: o.id, user: o.user, fileName: o.fileName, material: o.material, location: o.location, date: o.date };
+
+      async function handle(path, opts = {}) {
+        const method = opts.method || 'GET', body = opts.json || {};
+        if (path === '/me') return ok({ user: current && { id: current.id, username: current.username, role: current.role } });
+        if (path === '/login') {
+          const name = String(body.username || '').trim().toLowerCase();
+          if (!name) return fail(400, 'Benutzername und Passwort angeben.');
+          current = users.find((u) => u.username === name);
+          if (!current) { current = { id: 'u' + nextId++, username: name, role: 'user', created: plus(0) }; users.push(current); }
+          return ok({ user: { id: current.id, username: current.username, role: current.role } });
+        }
+        if (path === '/logout') { current = null; return ok({ ok: true }); }
+        if (!current) return fail(401, 'Bitte zuerst anmelden.');
+        if (path === '/password') return ok({ ok: true });
+        if (path === '/config') return ok({ materials: ['PLA', 'PETG'], locations: ['Germering'], minDate: plus(3), today: plus(0), printer: { name: 'Prusa Core One+ (Gen2)', volume: [250, 220, 270] }, maxUploadMB: 60 });
+        if (path === '/orders' && method === 'GET') {
+          const list = orders.filter((o) => current.role === 'admin' || o.userId === current.id)
+            .sort((a, b) => a.date.localeCompare(b.date)).map(view);
+          return ok({ orders: list });
+        }
+        if (path === '/orders' && method === 'POST') {
+          const f = opts.form.get('file');
+          const buf = await f.arrayBuffer();
+          const size = parseModel(buf, f.name).size;
+          const base = Math.max(1, Math.round((size[0] * size[1] * size[2]) / 1000 * 0.25 * 1.24 * 10) / 10); // grobe Demo-Schätzung
+          const id = 'o' + nextId++;
+          files[id] = buf;
+          orders.push({ id, userId: current.id, user: current.username, fileName: f.name, material: opts.form.get('material'),
+            location: opts.form.get('location'), date: opts.form.get('date'), durationMin: Math.round(10 + base * 3), filamentBaseG: base, created: plus(0) });
+          return ok({ ok: true });
+        }
+        let m;
+        if ((m = path.match(/^\/orders\/(\w+)$/)) && method === 'DELETE') {
+          const i = orders.findIndex((o) => o.id === m[1]); if (i >= 0) orders.splice(i, 1); return ok({ ok: true });
+        }
+        if (current.role !== 'admin') return fail(403, 'Nur für den Chef.');
+        if (path === '/users' && method === 'GET') return ok({ users: users.map((u) => ({ ...u, orders: orders.filter((o) => o.userId === u.id).length })) });
+        if (path === '/users' && method === 'POST') {
+          const name = String(body.username || '').trim().toLowerCase();
+          if (!/^[a-z0-9_.-]{3,32}$/.test(name)) return fail(400, 'Benutzername: 3–32 Zeichen (Buchstaben, Zahlen, _ . -).');
+          if (String(body.password || '').length < 8) return fail(400, 'Passwort: mindestens 8 Zeichen.');
+          if (users.some((u) => u.username === name)) return fail(409, 'Diesen Benutzernamen gibt es schon.');
+          users.push({ id: 'u' + nextId++, username: name, role: 'user', created: plus(0) });
+          return ok({ ok: true });
+        }
+        if ((m = path.match(/^\/users\/(\w+)\/password$/))) return ok({ ok: true });
+        if ((m = path.match(/^\/users\/(\w+)$/)) && method === 'DELETE') {
+          const i = users.findIndex((u) => u.id === m[1] && u.role !== 'admin');
+          if (i >= 0) { for (let k = orders.length - 1; k >= 0; k--) if (orders[k].userId === m[1]) orders.splice(k, 1); users.splice(i, 1); }
+          return ok({ ok: true });
+        }
+        return fail(404, 'Nicht gefunden.');
+      }
+      return { handle, file: (id) => files[id] };
+    })();
+
     /* ===== app.js ===== */
     const $ = (s, r = document) => r.querySelector(s);
     const el = (tag, attrs = {}, ...kids) => {
@@ -378,8 +508,9 @@
       const init = { method: opts.method || 'GET', headers: {}, credentials: 'same-origin' };
       if (opts.json) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.json); }
       if (opts.form) init.body = opts.form;
-      const r = await fetch('/api' + path, init);
-      const data = await r.json().catch(() => ({}));
+      let r, data;
+      if (window.DEMO) ({ data, ...r } = await demo.handle(path, opts));
+      else { r = await fetch('/api' + path, init); data = await r.json().catch(() => ({})); }
       if (r.status === 401 && path !== '/login') { showLogin(); throw new Error('Bitte erneut anmelden.'); }
       if (!r.ok) throw new Error(data.error || 'Fehler (' + r.status + ')');
       return data;
@@ -472,7 +603,7 @@
           : ['Voransicht', 'Material', 'Ort', 'Datum'];
         const rows = orders.map((o) => {
           const canvas = el('canvas', { class: 'thumb', title: 'Ziehen zum Drehen' });
-          new Thumb(canvas, async () => (await fetch(`/api/orders/${o.id}/file`, { credentials: 'same-origin' })).arrayBuffer(), o.fileName);
+          new Thumb(canvas, async () => window.DEMO ? demo.file(o.id) : (await fetch(`/api/orders/${o.id}/file`, { credentials: 'same-origin' })).arrayBuffer(), o.fileName);
           const prev = el('td', {}, canvas, el('div', { class: 'thumb-hint' }, o.fileName.length > 24 ? o.fileName.slice(0, 22) + '…' : o.fileName));
           const cells = admin
             ? [el('td', {}, o.user), prev,
@@ -480,7 +611,9 @@
               el('td', {}, fmtG(o.filamentG), el('span', { class: 'sub' }, `(${fmtG(o.filamentBaseG)} + 20 %)`)),
               el('td', {}, o.material), el('td', {}, o.location), el('td', {}, fmtDate(o.date)),
               el('td', { class: 'actions' },
-                el('a', { class: 'btn small', href: `/api/orders/${o.id}/file?download=1` }, 'Datei'),
+                window.DEMO
+                  ? el('a', { class: 'btn small', href: URL.createObjectURL(new Blob([demo.file(o.id)])), download: o.fileName }, 'Datei')
+                  : el('a', { class: 'btn small', href: `/api/orders/${o.id}/file?download=1` }, 'Datei'),
                 el('button', { class: 'btn small danger', onclick: () => delOrder(o, pane) }, 'Löschen'))]
             : [prev, el('td', {}, o.material), el('td', {}, o.location), el('td', {}, fmtDate(o.date))];
           return el('tr', {}, cells);
@@ -714,6 +847,7 @@
     }
 
     /* ---------- Start ---------- */
+    if (window.DEMO) { $('#demoNote').classList.remove('hidden'); $('#demoTag').classList.remove('hidden'); }
     (async () => {
       try { const { user } = await api('/me'); user ? await start(user) : showLogin(); } catch { showLogin(); }
     })();
