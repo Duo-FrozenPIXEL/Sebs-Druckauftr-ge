@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D-Druck Service</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+  { "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/"
+  } }
+  </script>
+</head>
+<body>
+  <!-- Login -->
+  <main id="loginView" class="center hidden">
+    <form id="loginForm" class="card login" autocomplete="on">
+      <div class="logo">▣</div>
+      <h1>3D-Druck Service</h1>
+      <p class="muted">Bitte melde dich an.</p>
+      <label>Benutzername
+        <input id="loginUser" name="username" autocomplete="username" required autofocus>
+      </label>
+      <label>Passwort
+        <input id="loginPass" name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="loginError" class="error" role="alert"></p>
+      <button class="btn primary" type="submit">Anmelden</button>
+    </form>
+  </main>
+
+  <!-- App -->
+  <div id="appView" class="hidden">
+    <header class="topbar">
+      <div class="brand"><span class="logo sm">▣</span> 3D-Druck Service</div>
+      <nav id="tabs" class="tabs"></nav>
+      <div class="who">
+        <span id="whoName"></span><span id="whoRole" class="badge"></span>
+        <button id="pwBtn" class="btn ghost small">Passwort</button>
+        <button id="logoutBtn" class="btn ghost small">Abmelden</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section id="paneOrders" class="hidden"></section>
+      <section id="paneMine" class="hidden"></section>
+      <section id="paneUsers" class="hidden"></section>
+    </main>
+  </div>
+
+  <!-- Overlay-Fenster (Assistent, Passwort) -->
+  <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
+    <div id="dialog" class="card dialog"></div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
