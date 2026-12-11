@@ -30,10 +30,9 @@ Werten für den Prusa Core One+ (Gen2). Sie ersetzt keinen echten Slicer (PrusaS
 
 ## Demo auf GitHub Pages
 Die Webseite liegt in public/index.html (CSS und JavaScript sind direkt darin eingebettet).
-Bei jedem Push auf main veröffentlicht .github/workflows/pages.yml den Ordner public/ auf GitHub Pages:
+GitHub Pages veröffentlicht den Hauptordner von main; die index.html dort leitet automatisch nach public/ weiter:
 https://duo-frozenpixel.github.io/Sebs-Druckauftr-ge/
-
-Einmalig nötig: Repository → Settings → Pages → "Source" auf **GitHub Actions** stellen.
+(Einstellung: Settings → Pages → Source "Deploy from a branch", Branch main, Ordner / (root).)
 
 GitHub Pages kann keinen Node-Server ausführen. Dort läuft die Seite deshalb automatisch im
 Demo-Modus mit Beispieldaten (nichts wird gespeichert):
