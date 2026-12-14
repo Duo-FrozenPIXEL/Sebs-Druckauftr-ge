@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <!-- Content Security Policy: Hashes werden von tools/csp.mjs (bzw. dem GitHub-Workflow) automatisch eingetragen -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PWrA/cks5JFofJE2a68s9x9PcMd3+rU/0uSgNpIElkk=' 'sha256-E70ULdnILSIVa1m/dFFrkzpD5qQnCm7bENE4Vk1ZRVE=' 'sha256-+0OCtHxT4fkC6HKT1qvJ0A1bJcWdFaO2UjlY7qKGro0=' https://cdn.jsdelivr.net; style-src 'sha256-e/B6qhQlEQYacuQmN9AWBTUx5akc+4pzTO0kaxao/ME=' 'sha256-i2dGum7EzFfXJWi+xMGbxPGRZfu/2hf1tEr5IT1keyA='; img-src 'self' data: blob:; connect-src https://*.supabase.co wss://*.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PWrA/cks5JFofJE2a68s9x9PcMd3+rU/0uSgNpIElkk=' 'sha256-E70ULdnILSIVa1m/dFFrkzpD5qQnCm7bENE4Vk1ZRVE=' 'sha256-lovGspRTXv4IE6+wu3eCz5RQCVtAqys4l3+GOUysSGc=' https://cdn.jsdelivr.net; style-src 'sha256-e/B6qhQlEQYacuQmN9AWBTUx5akc+4pzTO0kaxao/ME=' 'sha256-i2dGum7EzFfXJWi+xMGbxPGRZfu/2hf1tEr5IT1keyA='; img-src 'self' data: blob:; connect-src https://*.supabase.co wss://*.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>3D-Druck Service</title>
   <!-- Schutz gegen Einbetten in fremde Seiten (Clickjacking) -->
   <style id="antiClickjack">html { display: none !important; }</style>
@@ -201,6 +201,8 @@
       <p>Diese Seite braucht eine Supabase-Datenbank. Trage in <code>public/index.html</code> unter
         <code>CONFIG</code> die <b>Project URL</b> und den <b>anon public key</b> deines Supabase-Projekts ein.</p>
       <p class="muted">Die komplette Anleitung steht in der README des Repositorys.</p>
+      <p id="secretWarn" class="error hidden"><b>Achtung:</b> Eingetragen ist ein <b>geheimer</b> Schlüssel. Er wird aus Sicherheitsgründen nicht benutzt.
+        Bitte in Supabase sofort widerrufen und hier den <b>Publishable key</b> (sb_publishable_…) eintragen.</p>
     </div>
   </main>
 
@@ -251,9 +253,8 @@
        die Zugriffsregeln (RLS) in supabase/setup.sql.
        ===================================================================== */
     const CONFIG = {
-      SUPABASE_URL: 'https://wldbckvgbvphhkjgmylb.supabase.co/rest/v1/',        
-      SUPABASE_ANON_KEY: 'sb_secret_vq59yvW_J1e4tOz4fiAZNw_HaJUGE9t',   
-      USER_EMAIL_DOMAIN: 'sebcromax@web.de', // muss zur Edge Function passen
+      SUPABASE_URL: 'https://wldbckvgbvphhkjgmylb.supabase.co',        
+      SUPABASE_ANON_KEY: '',   USER_EMAIL_DOMAIN: 'sebcromax@web.de', // muss zur Edge Function passen
     };
 
     /* Feste Druckerwerte für die Schätzung (Prusa Core One+, 0,4-mm-Düse, 0,2-mm-Schichten) */
@@ -517,7 +518,14 @@
     }
 
     /* ===================== Supabase ===================== */
-    const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(CONFIG.SUPABASE_URL) && CONFIG.SUPABASE_ANON_KEY.length > 20;
+    // Toleriert versehentlich mitkopierte Endungen wie "/rest/v1/" oder einen Schrägstrich am Ende
+    CONFIG.SUPABASE_URL = CONFIG.SUPABASE_URL.trim().replace(/\/(rest\/v1|auth\/v1)?\/?$/, '');
+    CONFIG.SUPABASE_ANON_KEY = CONFIG.SUPABASE_ANON_KEY.trim();
+    // Sicherheitssperre: geheime Schlüssel (sb_secret_… oder JWT mit Rolle service_role) niemals benutzen
+    const secretKey = /^sb_secret_/.test(CONFIG.SUPABASE_ANON_KEY) || (() => {
+      try { return JSON.parse(atob(CONFIG.SUPABASE_ANON_KEY.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role === 'service_role'; } catch { return false; }
+    })();
+    const configured = !secretKey && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(CONFIG.SUPABASE_URL) && CONFIG.SUPABASE_ANON_KEY.length > 20;
     const sb = configured ? createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, storageKey: 'druckservice-auth' },
     }) : null;
@@ -1211,7 +1219,7 @@
     }
 
     /* ===================== Start ===================== */
-    if (!configured) showOnly('#setupView');
+    if (!configured) { showOnly('#setupView'); if (secretKey) $('#secretWarn').classList.remove('hidden'); }
     else {
       sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT' && me) showLogin('Du wurdest abgemeldet.'); });
       start('session.resume').catch((e) => showLogin(errMsg(e)));
